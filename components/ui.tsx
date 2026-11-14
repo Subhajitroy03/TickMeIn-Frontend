@@ -77,6 +77,6 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 export const Detail = ({ rows }: { rows: [string, ReactNode][] }) => (
   <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">{rows.map(([k, v]) => <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="mt-0.5 break-words text-sm text-slate-800">{v}</dd></div>)}</dl>
 );
-export const Stat = ({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) => (
-  <div className="card p-4"><div className="text-xs font-medium text-slate-500">{label}</div><div className="mt-1 text-2xl font-semibold text-slate-900">{value}</div>{hint && <div className="mt-1 text-xs text-slate-500">{hint}</div>}</div>
+export const Stat = ({ label, value, hint, className = "" }: { label: string; value: ReactNode; hint?: string; className?: string }) => (
+  <div className={`card ${className || "p-4"}`}><div className="text-base font-medium text-slate-500">{label}</div><div className="mt-2 text-5xl font-semibold text-slate-900">{value}</div>{hint && <div className="mt-2 text-sm text-slate-500">{hint}</div>}</div>
 );
