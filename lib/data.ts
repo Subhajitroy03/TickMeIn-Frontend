@@ -3,7 +3,7 @@ import type { Attendee, AttendeeWithStats, Counter, Entry, EventDay, EventSettin
 export const TOTAL_REGISTERED = 250;
 export const defaultSettings: EventSettings = {
   name: "KRATU Event 2026", start: "2026-11-20", end: "2026-11-21",
-  timezone: "Asia/Kolkata", barcode: "CODE_128", status: "Active",
+  timezone: "Asia/Kolkata", barcode: "CODE_128", status: "ACTIVE",
 };
 
 /** Headline figures shown on the Overview. Demonstration values supplied for the presentation. */

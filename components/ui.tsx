@@ -3,10 +3,20 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 
 const tones: Record<string, string> = {
-  Accepted: "bg-emerald-50 text-emerald-700 ring-emerald-200", Active: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  Invalid: "bg-red-50 text-red-700 ring-red-200", Inactive: "bg-slate-100 text-slate-600 ring-slate-200",
-  Present: "bg-emerald-50 text-emerald-700 ring-emerald-200", Absent: "bg-slate-100 text-slate-600 ring-slate-200",
-  Upcoming: "bg-indigo-50 text-indigo-700 ring-indigo-200", Completed: "bg-slate-100 text-slate-600 ring-slate-200",
+  Accepted: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Active: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  ACTIVE: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Enabled: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Invalid: "bg-red-50 text-red-700 ring-red-200",
+  Inactive: "bg-slate-100 text-slate-600 ring-slate-200",
+  INACTIVE: "bg-slate-100 text-slate-600 ring-slate-200",
+  Disabled: "bg-amber-50 text-amber-700 ring-amber-200",
+  VEG: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  NON_VEG: "bg-amber-50 text-amber-700 ring-amber-200",
+  Present: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Absent: "bg-slate-100 text-slate-600 ring-slate-200",
+  Upcoming: "bg-indigo-50 text-indigo-700 ring-indigo-200",
+  Completed: "bg-slate-100 text-slate-600 ring-slate-200",
 };
 export function Badge({ value }: { value: string }) {
   return <span className={`inline-flex items-center rounded px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${tones[value] ?? tones.Inactive}`}>{value}</span>;

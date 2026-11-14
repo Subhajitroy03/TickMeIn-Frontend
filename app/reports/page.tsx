@@ -30,9 +30,9 @@ export default function Reports() {
       { Metric: "Unique attendees (distinct IDs)", Value: uniq(accepted) }, { Metric: "Counters used", Value: new Set(base.map((e) => e.counterId)).size },
       { Metric: "Day 1 accepted entries", Value: accepted.filter((e) => e.day === 1).length }, { Metric: "Day 2 accepted entries", Value: accepted.filter((e) => e.day === 2).length }];
     else if (cat === "Rejected Attempts") rows = base.filter((e) => e.status === "Invalid").map(entryRow);
-    else if (cat === "Counter Summary") rows = counters.filter((c) => counter === "all" || c.id === counter).map((c) => {
-      const b = base.filter((e) => e.counterId === c.id), a = b.filter((e) => e.status === "Accepted");
-      return { Counter: c.id, Device: c.deviceId, Operator: c.operator, "Accepted Entries": a.length, "Rejected Attempts": b.length - a.length, "Unique Attendees": uniq(a), "Last Scan": fmtTime(b[0]?.timestamp ?? null) };
+    else if (cat === "Counter Summary") rows = counters.filter((c) => counter === "all" || (c.counterId || c.id) === counter).map((c) => {
+      const b = base.filter((e) => e.counterId === (c.counterId || c.id)), a = b.filter((e) => e.status === "Accepted");
+      return { Counter: c.counterId || c.id, Device: c.deviceId, Operator: c.assignedOperator || "—", "Accepted Entries": a.length, "Rejected Attempts": b.length - a.length, "Unique Attendees": uniq(a), "Last Scan": fmtTime(b[0]?.timestamp ?? null) };
     });
     else if (cat === "Attendee Summary") {
       const m = new Map<string, typeof entries>();
@@ -68,7 +68,14 @@ export default function Reports() {
           <div><label className="label" htmlFor="r-day">Event day</label>
             <select id="r-day" className="input" disabled={forcedDay !== null} title={forcedDay ? "Set by the selected report" : undefined} value={effDay ?? "all"} onChange={(e) => reset(setDay)(e.target.value)}><option value="all">All days</option><option value="1">Day 1</option><option value="2">Day 2</option></select></div>
           <div><label className="label" htmlFor="r-ctr">Counter</label>
-            <select id="r-ctr" className="input" value={counter} onChange={(e) => reset(setCounter)(e.target.value)}><option value="all">All counters</option>{counters.map((c) => <option key={c.id}>{c.id}</option>)}</select></div>
+            <select id="r-ctr" className="input" value={counter} onChange={(e) => reset(setCounter)(e.target.value)}>
+              <option value="all">All counters</option>
+              {counters.map((c) => (
+                <option key={c.id} value={c.counterId || c.id}>
+                  {c.counterId || c.id}
+                </option>
+              ))}
+            </select></div>
           <div><label className="label" htmlFor="r-from">From</label><input id="r-from" type="datetime-local" className="input" min="2026-11-20T00:00" max="2026-11-21T23:59" value={from} onChange={(e) => reset(setFrom)(e.target.value)} /></div>
           <div><label className="label" htmlFor="r-to">To</label><input id="r-to" type="datetime-local" className="input" min="2026-11-20T00:00" max="2026-11-21T23:59" value={to} onChange={(e) => reset(setTo)(e.target.value)} /></div>
           <div className="ml-auto flex gap-2">

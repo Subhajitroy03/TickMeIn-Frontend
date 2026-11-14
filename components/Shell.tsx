@@ -19,14 +19,19 @@ const nav = [
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
-  const { settings, logout } = useApp();
+  const { event, settings, admin, logout } = useApp();
   const current = nav.find((n) => (n.href === "/" ? path === "/" : path.startsWith(n.href))) ?? nav[0];
+
+  const adminEmail = admin?.email || "admin@kratu.test";
+  const adminRole = admin?.role === "admin" ? "Event Administrator" : (admin?.role || "Administrator");
+  const initials = adminEmail.slice(0, 2).toUpperCase();
+  const eventDisplayName = event?.eventName || settings.name || "KRATU";
 
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className="border-b border-slate-200 px-5 py-4">
         <div className="text-lg font-bold tracking-tight text-slate-900">KRATU</div>
-        <div className="mt-0.5 text-xs text-slate-500">{settings.name}</div>
+        <div className="mt-0.5 truncate text-xs text-slate-500">{eventDisplayName}</div>
       </div>
       <nav className="flex-1 space-y-0.5 p-3" aria-label="Main">
         {nav.map(({ href, label, icon: Icon }) => {
@@ -40,10 +45,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       </nav>
       <div className="border-t border-slate-200 p-3">
         <div className="flex items-center gap-3 px-2 py-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white">AM</div>
-          <div className="min-w-0"><div className="truncate text-sm font-medium text-slate-900">Ananya Mehta</div><div className="text-xs text-slate-500">Event Administrator</div></div>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white">{initials}</div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-medium text-slate-900" title={adminEmail}>{adminEmail}</div>
+            <div className="text-xs text-slate-500">{adminRole}</div>
+          </div>
         </div>
-        <button className="btn mt-1 w-full justify-start" onClick={logout}><LogOut className="h-4 w-4" />Log out</button>
+        <button className="btn mt-1 w-full justify-start text-red-600 hover:bg-red-50" onClick={logout}><LogOut className="h-4 w-4" />Log out</button>
       </div>
     </div>
   );
@@ -64,13 +72,20 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-3">
             <button className="rounded p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu className="h-5 w-5" /></button>
             <div>
-              <div className="text-xs text-slate-500">{settings.name} / {current.label}</div>
+              <div className="text-xs text-slate-500">{eventDisplayName} / {current.label}</div>
               <h1 className="text-lg font-semibold text-slate-900">{current.label}</h1>
             </div>
           </div>
           <div className="flex items-center gap-4">
-            <div className="hidden items-center gap-2 text-sm text-slate-600 sm:flex"><CalendarDays className="h-4 w-4 text-slate-400" />{fmtDate(settings.start)} – {fmtDate(settings.end)}</div>
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white" title="Ananya Mehta, Event Administrator">AM</div>
+            {event?.day1Date && event?.day2Date ? (
+              <div className="hidden items-center gap-2 text-sm text-slate-600 sm:flex">
+                <CalendarDays className="h-4 w-4 text-slate-400" />
+                {fmtDate(event.day1Date)} – {fmtDate(event.day2Date)}
+              </div>
+            ) : null}
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white" title={`${adminEmail} (${adminRole})`}>
+              {initials}
+            </div>
           </div>
         </header>
         <main className="mx-auto max-w-7xl p-4 sm:p-6">{children}</main>

@@ -27,6 +27,47 @@ export async function downloadXLSX(rows: Row[], filename: string, sheet = "Repor
   download(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename);
 }
 
+export async function downloadAttendeeImportTemplate() {
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Attendees");
+  ws.columns = [
+    { header: "Order ID", key: "orderId", width: 18 },
+    { header: "Name", key: "name", width: 22 },
+    { header: "Company", key: "company", width: 20 },
+    { header: "Contact No.", key: "contactNo", width: 16 },
+    { header: "Registration Type", key: "registrationType", width: 18 },
+    { header: "Email Id", key: "email", width: 25 },
+    { header: "Meal Preference", key: "mealPreference", width: 16 },
+  ];
+  ws.getRow(1).font = { bold: true };
+  ws.addRow({
+    orderId: "KRATU-00001",
+    name: "Asha Sharma",
+    company: "Example Co",
+    contactNo: "9876543210",
+    registrationType: "VIP",
+    email: "asha@example.com",
+    mealPreference: "Veg",
+  });
+  ws.addRow({
+    orderId: "KRATU-00002",
+    name: "Rahul Das",
+    company: "Example Co",
+    contactNo: "9876543211",
+    registrationType: "Delegate",
+    email: "rahul@example.com",
+    mealPreference: "Non-Veg",
+  });
+  const buf = await wb.xlsx.writeBuffer();
+  download(
+    new Blob([buf], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }),
+    "kratu-attendee-template.xlsx"
+  );
+}
+
 /** Minimal CSV parser (quotes, escaped quotes, CRLF). */
 export function parseCSV(text: string): string[][] {
   const rows: string[][] = []; let row: string[] = [], cell = "", q = false;
