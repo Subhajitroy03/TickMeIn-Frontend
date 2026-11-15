@@ -155,11 +155,12 @@ async function request<T>(endpoint: string, options: RequestOptions = {}): Promi
     throw new ApiError(message, status, errorCode, details, retryAfter);
   }
 
-  if (!json || json.data === undefined) {
-    return { data: {} as T, message: json?.message || "Success" };
+  if (!json) {
+    return { data: {} as T, message: "Success" };
   }
 
-  return { data: json.data, message: json.message || "Success" };
+  const payload = json.data !== undefined ? json.data : json;
+  return { data: payload as T, message: json.message || "Success" };
 }
 
 // ----------------------------------------------------
@@ -648,6 +649,19 @@ export async function listScanAttempts(
   const endpoint = `/reports/attempts?${query.toString()}`;
   const res = await request<ListScanAttemptsResponse>(endpoint, {
     method: "GET",
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function updateScanAttemptStatus(
+  attemptId: string,
+  payload: { status: string; rejectionReason?: string }
+): Promise<{ result: string; status: string; rejectionReason?: string }> {
+  const endpoint = `/reports/attempts/${encodeURIComponent(attemptId)}/status`;
+  const res = await request<{ result: string; status: string; rejectionReason?: string }>(endpoint, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
     requiresAuth: true,
   });
   return res.data;

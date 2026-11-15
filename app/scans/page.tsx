@@ -63,6 +63,99 @@ export default function ScansPage() {
   const [selectedAccepted, setSelectedAccepted] = useState<CheckInEntryItem | null>(null);
   const [selectedAttempt, setSelectedAttempt] = useState<ScanAttemptItem | null>(null);
 
+  // Updating status state
+  const [updatingAttemptId, setUpdatingAttemptId] = useState<string | null>(null);
+
+  // Handler to update scan attempt result / status
+  const handleAttemptStatusChange = async (attempt: ScanAttemptItem, newResult: string) => {
+    if (newResult === attempt.result) return;
+    const targetId = attempt.attemptId || (attempt as any).id;
+    if (!targetId) {
+      toast("Invalid scan attempt ID", "error");
+      return;
+    }
+
+    setUpdatingAttemptId(targetId);
+    try {
+      if (newResult === "REJECTED") {
+        const res = await api.updateScanAttemptStatus(targetId, {
+          status: "NOT_PERMITTED",
+          rejectionReason: "Manual review failed",
+        });
+
+        const nextResult: "ACCEPTED" | "REJECTED" =
+          (res.result as "ACCEPTED" | "REJECTED") || "REJECTED";
+        const nextStatus = res.status || "NOT_PERMITTED";
+        const nextReason = res.rejectionReason || "Manual review failed";
+
+        setScanAttempts((prev) =>
+          prev.map((item) =>
+            (item.attemptId === targetId || (item as any).id === targetId)
+              ? {
+                  ...item,
+                  result: nextResult,
+                  status: nextStatus,
+                  rejectionReason: nextReason,
+                }
+              : item
+          )
+        );
+
+        setSelectedAttempt((prev) =>
+          prev && (prev.attemptId === targetId || (prev as any).id === targetId)
+            ? {
+                ...prev,
+                result: nextResult,
+                status: nextStatus,
+                rejectionReason: nextReason,
+              }
+            : prev
+        );
+
+        toast("Scan result updated to REJECTED (Not Permitted)", "success");
+      } else if (newResult === "ACCEPTED") {
+        const res = await api.updateScanAttemptStatus(targetId, {
+          status: "ACCEPTED",
+        });
+
+        const nextResult: "ACCEPTED" | "REJECTED" =
+          (res.result as "ACCEPTED" | "REJECTED") || "ACCEPTED";
+        const nextStatus = res.status || "ACCEPTED";
+
+        setScanAttempts((prev) =>
+          prev.map((item) =>
+            (item.attemptId === targetId || (item as any).id === targetId)
+              ? {
+                  ...item,
+                  result: nextResult,
+                  status: nextStatus,
+                  rejectionReason: null,
+                }
+              : item
+          )
+        );
+
+        setSelectedAttempt((prev) =>
+          prev && (prev.attemptId === targetId || (prev as any).id === targetId)
+            ? {
+                ...prev,
+                result: nextResult,
+                status: nextStatus,
+                rejectionReason: null,
+              }
+            : prev
+        );
+
+        toast("Scan result restored to ACCEPTED", "success");
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to update scan status";
+      toast(msg, "error");
+    } finally {
+      setUpdatingAttemptId(null);
+    }
+  };
+
   // Load records depending on activeTab
   const loadRecords = async (targetPage = page) => {
     setLoading(true);
@@ -507,7 +600,7 @@ export default function ScansPage() {
           <Table
             loading={loading}
             rows={scanAttempts}
-            rowKey={(a) => a.attemptId}
+            rowKey={(a) => a.attemptId || (a as any).id}
             empty={
               activeTab === "failed"
                 ? "No failed scan attempts found matching your filters."
@@ -538,21 +631,35 @@ export default function ScansPage() {
               },
               {
                 header: "Scan Result",
-                cell: (a) => (
-                  <div className="flex items-center gap-1.5">
-                    {a.result === "ACCEPTED" ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                        <CheckCircle2 className="h-3 w-3" />
-                        ACCEPTED
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200">
-                        <XCircle className="h-3 w-3" />
-                        REJECTED
-                      </span>
-                    )}
-                  </div>
-                ),
+                cell: (a) => {
+                  const targetId = a.attemptId || (a as any).id;
+                  const isUpdating = updatingAttemptId === targetId;
+                  return (
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        className={`cursor-pointer rounded border px-2 py-0.5 text-xs font-semibold focus:outline-none focus:ring-1 transition-colors ${
+                          a.result === "ACCEPTED"
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-800 focus:ring-emerald-400"
+                            : "border-red-300 bg-red-50 text-red-800 focus:ring-red-400"
+                        }`}
+                        value={a.result}
+                        disabled={isUpdating}
+                        onChange={(e) => handleAttemptStatusChange(a, e.target.value)}
+                        title="Change scan result (ACCEPTED / REJECTED)"
+                      >
+                        <option value="ACCEPTED" className="bg-white text-slate-800 font-medium">
+                          ACCEPTED
+                        </option>
+                        <option value="REJECTED" className="bg-white text-slate-800 font-medium">
+                          REJECTED
+                        </option>
+                      </select>
+                      {isUpdating && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+                      )}
+                    </div>
+                  );
+                },
               },
               {
                 header: "Reason / Status",
@@ -560,7 +667,9 @@ export default function ScansPage() {
                   <div className="text-xs">
                     {a.result === "REJECTED" ? (
                       <div>
-                        <div className="font-semibold text-red-700">{a.status}</div>
+                        <div className="font-semibold text-red-700">
+                          {a.status === "NOT_PERMITTED" ? "Not Permitted" : a.status}
+                        </div>
                         {a.rejectionReason && (
                           <div className="text-slate-500">{a.rejectionReason}</div>
                         )}
@@ -738,7 +847,12 @@ export default function ScansPage() {
                 ],
                 ["Attempted At", fmtTime(selectedAttempt.attemptedAt)],
                 ["Submitted Order ID", <code key="so" className="font-mono text-xs font-semibold">{selectedAttempt.submittedOrderId}</code>],
-                ["Status Code", <span key="sc" className="font-mono text-xs font-bold text-slate-800">{selectedAttempt.status}</span>],
+                [
+                  "Status Code",
+                  <span key="sc" className="font-mono text-xs font-bold text-slate-800">
+                    {selectedAttempt.status === "NOT_PERMITTED" ? "NOT_PERMITTED (Not Permitted)" : selectedAttempt.status}
+                  </span>,
+                ],
                 ["Rejection Reason", selectedAttempt.rejectionReason || <span className="text-slate-400">None (Accepted)</span>],
                 ["Attendee Name", selectedAttempt.attendeeName || <span className="text-slate-400 italic">Not found / Null</span>],
                 ["Event Day", selectedAttempt.eventDay === "DAY_1" ? "Day 1" : selectedAttempt.eventDay === "DAY_2" ? "Day 2" : selectedAttempt.eventDay || "—"],
@@ -764,6 +878,48 @@ export default function ScansPage() {
                 ],
               ]}
             />
+
+            <div className="flex justify-end border-t border-slate-100 pt-3 gap-2">
+              {selectedAttempt.result === "ACCEPTED" ? (
+                <button
+                  type="button"
+                  className="btn text-xs text-red-700 border-red-300 hover:bg-red-50"
+                  disabled={updatingAttemptId === (selectedAttempt.attemptId || (selectedAttempt as any).id)}
+                  onClick={() => handleAttemptStatusChange(selectedAttempt, "REJECTED")}
+                >
+                  {updatingAttemptId === (selectedAttempt.attemptId || (selectedAttempt as any).id) ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Updating...
+                    </>
+                  ) : (
+                    <>
+                      <XCircle className="h-3.5 w-3.5 text-red-600" />
+                      Reject Scan (Not Permitted)
+                    </>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50"
+                  disabled={updatingAttemptId === (selectedAttempt.attemptId || (selectedAttempt as any).id)}
+                  onClick={() => handleAttemptStatusChange(selectedAttempt, "ACCEPTED")}
+                >
+                  {updatingAttemptId === (selectedAttempt.attemptId || (selectedAttempt as any).id) ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Restoring...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      Restore to ACCEPTED
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
         </Modal>
       )}
