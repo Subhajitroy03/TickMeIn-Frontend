@@ -86,38 +86,55 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-      <div className="w-full max-w-md">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <div className="flex items-center justify-center gap-2.5">
-            <Image
-              src="/logo.png"
-              alt="goopass"
-              width={44}
-              height={44}
-              className="h-11 w-11 object-contain shrink-0"
-            />
-            <Image
-              src="/text.png"
-              alt="goopass"
-              width={140}
-              height={44}
-              className="h-9 w-auto object-contain"
-              priority
-            />
-          </div>
-          <p className="mt-2 text-sm text-slate-500">Event Check-In Administration</p>
-        </div>
+    <main className="relative flex min-h-screen items-center justify-center p-4">
+      {/* Background Graphic */}
+      <div className="absolute inset-0 -z-10 overflow-hidden">
+        <Image
+          src="/bg.png"
+          alt="Portal background"
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover object-center"
+        />
+        {/* Subtle dark tint to provide contrast for the card & footer */}
+        <div className="absolute inset-0 bg-slate-950/25 backdrop-blur-[1px]" />
+      </div>
 
-        <div className="card p-6 sm:p-8">
-          <div className="mb-6">
-            <h1 className="text-xl font-semibold text-slate-900">Admin Sign In</h1>
+      <div className="w-full max-w-md py-8">
+        <div className="rounded-2xl border border-white/50 bg-white/95 p-7 shadow-2xl backdrop-blur-md sm:p-9">
+          {/* Brand Header */}
+          <div className="mb-6 flex flex-col items-center text-center">
+            <div className="flex items-center justify-center gap-2.5">
+              <Image
+                src="/logo.png"
+                alt="goopass"
+                width={44}
+                height={44}
+                className="h-11 w-11 object-contain shrink-0"
+              />
+              <Image
+                src="/text.png"
+                alt="goopass"
+                width={140}
+                height={44}
+                className="h-9 w-auto object-contain"
+                priority
+              />
+            </div>
+            <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Event Check-In Administration
+            </p>
+          </div>
+
+          <div className="mb-6 border-t border-slate-100 pt-5">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900">Admin Sign In</h1>
             <p className="mt-1 text-sm text-slate-500">Enter your credentials to access the admin portal.</p>
           </div>
 
           {errorMessage && (
             <div
-              className="mb-5 flex items-start gap-3 rounded-lg border border-red-200 bg-red-50/80 p-3.5 text-sm text-red-800"
+              className="mb-5 flex items-start gap-3 rounded-lg border border-red-200 bg-red-50/90 p-3.5 text-sm text-red-800"
               role="alert"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
@@ -136,7 +153,7 @@ export default function LoginPage() {
 
           <form className="space-y-4" onSubmit={handleSubmit}>
             <div>
-              <label className="label" htmlFor="email">
+              <label className="label font-medium text-slate-700" htmlFor="email">
                 Email Address
               </label>
               <input
@@ -153,7 +170,7 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label className="label" htmlFor="password">
+              <label className="label font-medium text-slate-700" htmlFor="password">
                 Password
               </label>
               <div className="relative">
@@ -185,7 +202,7 @@ export default function LoginPage() {
             </div>
 
             <button
-              className="btn btn-primary w-full justify-center py-2.5"
+              className="btn btn-primary w-full justify-center py-2.5 shadow-md hover:shadow-lg transition-all"
               type="submit"
               disabled={submitting}
             >
@@ -204,7 +221,7 @@ export default function LoginPage() {
           </form>
         </div>
 
-        <footer className="mt-8 text-center text-xs text-slate-500">
+        <footer className="mt-6 text-center text-xs text-slate-200/90 drop-shadow">
           <p>© 2026 Kratu Des-Tech LLP. All rights reserved. Unauthorized reproduction, distribution, or modification of any part of this application is prohibited without prior written permission.</p>
         </footer>
       </div>
