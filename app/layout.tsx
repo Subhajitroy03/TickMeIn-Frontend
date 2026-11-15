@@ -3,7 +3,10 @@ import "./globals.css";
 import AppProvider from "@/components/AppProvider";
 import AppFrame from "@/components/AppFrame";
 
-export const metadata: Metadata = { title: "KRATU Event Check-in – Admin", description: "Admin prototype with demonstration data" };
+export const metadata: Metadata = {
+  title: "goopass Event Check-in – Admin",
+  description: "goopass Event Check-In Administration Portal",
+};
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

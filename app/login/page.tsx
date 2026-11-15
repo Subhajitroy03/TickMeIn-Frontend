@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
@@ -87,9 +88,25 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
       <div className="w-full max-w-md">
-        <div className="mb-8 text-center">
-          <div className="text-3xl font-extrabold tracking-tight text-slate-900">KRATU</div>
-          <p className="mt-1 text-sm text-slate-500">Event Check-In Administration</p>
+        <div className="mb-8 flex flex-col items-center text-center">
+          <div className="flex items-center justify-center gap-2.5">
+            <Image
+              src="/logo.png"
+              alt="goopass"
+              width={44}
+              height={44}
+              className="h-11 w-11 object-contain shrink-0"
+            />
+            <Image
+              src="/text.png"
+              alt="goopass"
+              width={140}
+              height={44}
+              className="h-9 w-auto object-contain"
+              priority
+            />
+          </div>
+          <p className="mt-2 text-sm text-slate-500">Event Check-In Administration</p>
         </div>
 
         <div className="card p-6 sm:p-8">
@@ -186,6 +203,10 @@ export default function LoginPage() {
             </button>
           </form>
         </div>
+
+        <footer className="mt-8 text-center text-xs text-slate-500">
+          <p>© 2026 Kratu Des-Tech LLP. All rights reserved. Unauthorized reproduction, distribution, or modification of any part of this application is prohibited without prior written permission.</p>
+        </footer>
       </div>
     </main>
   );

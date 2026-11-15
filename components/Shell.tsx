@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -30,8 +31,24 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className="border-b border-slate-200 px-5 py-4">
-        <div className="text-lg font-bold tracking-tight text-slate-900">KRATU</div>
-        <div className="mt-0.5 truncate text-xs text-slate-500">{eventDisplayName}</div>
+        <div className="flex items-center gap-2">
+          <Image
+            src="/logo.png"
+            alt="goopass"
+            width={32}
+            height={32}
+            className="h-8 w-8 object-contain shrink-0"
+          />
+          <Image
+            src="/text.png"
+            alt="goopass"
+            width={100}
+            height={32}
+            className="h-7 w-auto object-contain"
+            priority
+          />
+        </div>
+        <div className="mt-1 truncate text-xs text-slate-500">{eventDisplayName}</div>
       </div>
       <nav className="flex-1 space-y-0.5 p-3" aria-label="Main">
         {nav.map(({ href, label, icon: Icon }) => {
@@ -67,7 +84,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             {sidebar}
           </aside>
         </div>)}
-      <div className="lg:pl-64">
+      <div className="flex min-h-screen flex-col lg:pl-64">
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <button className="rounded p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu className="h-5 w-5" /></button>
@@ -88,7 +105,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
-        <main className="mx-auto max-w-7xl p-4 sm:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
+        <footer className="border-t border-slate-200 bg-white py-4 px-4 text-center text-xs text-slate-500 sm:px-6">
+          <p>© 2026 Kratu Des-Tech LLP. All rights reserved. Unauthorized reproduction, distribution, or modification of any part of this application is prohibited without prior written permission.</p>
+        </footer>
       </div>
     </div>
   );
