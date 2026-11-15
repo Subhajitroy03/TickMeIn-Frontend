@@ -6,6 +6,11 @@ import AppFrame from "@/components/AppFrame";
 export const metadata: Metadata = {
   title: "goopass Event Check-in – Admin",
   description: "goopass Event Check-In Administration Portal",
+  icons: {
+    icon: "/logo.png",
+    shortcut: "/logo.png",
+    apple: "/logo.png",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -110,7 +110,13 @@ export default function LoginPage() {
         <div className="rounded-2xl border border-white/50 bg-white/95 p-7 shadow-2xl backdrop-blur-md sm:p-9">
           {/* Brand Header */}
           <div className="mb-6 flex flex-col items-center text-center">
-            <div className="flex items-center justify-center gap-2.5">
+            <a
+              href="https://www.kratu.studio"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center gap-2.5 transition-opacity hover:opacity-80"
+              title="Visit Kratu Studio"
+            >
               <Image
                 src="/logo.png"
                 alt="goopass"
@@ -126,7 +132,7 @@ export default function LoginPage() {
                 className="h-9 w-auto object-contain"
                 priority
               />
-            </div>
+            </a>
             <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
               Event Check-In Administration
             </p>

@@ -44,7 +44,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className="border-b border-slate-200 px-5 py-4">
-        <div className="flex items-center gap-2">
+        <a
+          href="https://www.kratu.studio"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-2 transition-opacity hover:opacity-80"
+          title="Visit Kratu Studio"
+        >
           <Image
             src="/logo.png"
             alt="goopass"
@@ -60,7 +66,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             className="h-7 w-auto object-contain"
             priority
           />
-        </div>
+        </a>
       </div>
       <nav className="flex-1 space-y-0.5 p-3" aria-label="Main">
         {navItems.map(({ href, label, icon: Icon }) => {
