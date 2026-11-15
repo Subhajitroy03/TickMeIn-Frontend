@@ -33,7 +33,8 @@ export async function downloadAttendeeImportTemplate() {
   const ws = wb.addWorksheet("Attendees");
   ws.columns = [
     { header: "Order ID", key: "orderId", width: 18 },
-    { header: "Name", key: "name", width: 22 },
+    { header: "First Name", key: "firstName", width: 18 },
+    { header: "Last Name", key: "lastName", width: 18 },
     { header: "Company", key: "company", width: 20 },
     { header: "Contact No.", key: "contactNo", width: 16 },
     { header: "Registration Type", key: "registrationType", width: 18 },
@@ -43,7 +44,8 @@ export async function downloadAttendeeImportTemplate() {
   ws.getRow(1).font = { bold: true };
   ws.addRow({
     orderId: "KRATU-00001",
-    name: "Asha Sharma",
+    firstName: "Asha",
+    lastName: "Sharma",
     company: "Example Co",
     contactNo: "9876543210",
     registrationType: "VIP",
@@ -52,7 +54,8 @@ export async function downloadAttendeeImportTemplate() {
   });
   ws.addRow({
     orderId: "KRATU-00002",
-    name: "Rahul Das",
+    firstName: "Rahul",
+    lastName: "Das",
     company: "Example Co",
     contactNo: "9876543211",
     registrationType: "Delegate",

@@ -271,7 +271,14 @@ export default function ImportPage() {
                         header: "Order ID",
                         cell: (r) => <code className="font-mono text-xs font-semibold">{r.orderId}</code>,
                       },
-                      { header: "Name", cell: (r) => <span className="font-medium text-slate-900">{r.name}</span> },
+                      {
+                        header: "Attendee Name",
+                        cell: (r) => {
+                          const combinedName =
+                            r.name || [r.firstName, r.lastName].filter(Boolean).join(" ") || "—";
+                          return <span className="font-medium text-slate-900">{combinedName}</span>;
+                        },
+                      },
                       { header: "Company", cell: (r) => r.company || "—" },
                       { header: "Contact No.", cell: (r) => r.contactNo || "—" },
                       { header: "Registration Type", cell: (r) => r.registrationType || "—" },
@@ -422,7 +429,7 @@ export default function ImportPage() {
                 Download Excel (.xlsx) Template
               </button>
 
-              <span className="text-xs text-slate-400">Supported columns: Order ID, Name, Company, Contact No., Registration Type, Email Id, Meal Preference</span>
+              <span className="text-xs text-slate-400">Supported columns: Order ID, First Name, Last Name, Company, Contact No., Registration Type, Email Id, Meal Preference (Single "Name" column also supported)</span>
             </div>
           </div>
 
@@ -431,7 +438,7 @@ export default function ImportPage() {
             <h3 className="text-sm font-semibold text-slate-900">Spreadsheet Format Requirements</h3>
             <div className="mt-3 space-y-2 text-xs text-slate-600">
               <p>• <strong>Order ID:</strong> Required and must be unique. Used as the barcode for checking in.</p>
-              <p>• <strong>Name:</strong> Required full name of the attendee.</p>
+              <p>• <strong>First Name & Last Name:</strong> Required attendee name fields (or single <code>Name</code> column for backward compatibility). Automatically combined as <em>First Name + &quot; &quot; + Last Name</em>.</p>
               <p>• <strong>Optional Columns:</strong> Company, Contact No., Registration Type, Email Id, Meal Preference.</p>
               <p>• <strong>Meal Preference:</strong> Accepts <code>Veg</code> or <code>Non-Veg</code> (stored as <code>VEG</code> or <code>NON_VEG</code>).</p>
               <p>• <strong>Duplicates:</strong> Rows matching already-registered Order IDs will be detected and skipped without failing the rest of the import.</p>

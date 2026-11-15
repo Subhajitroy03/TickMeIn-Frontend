@@ -298,7 +298,9 @@ export interface UpdateAttendeeInput {
 export interface ImportPreviewRow {
   rowNumber?: number;
   orderId: string;
-  name: string;
+  name?: string;
+  firstName?: string;
+  lastName?: string;
   company?: string | null;
   contactNo?: string | null;
   registrationType?: string | null;
