@@ -389,6 +389,54 @@ export interface ListCheckInEntriesResponse {
   };
 }
 
+// ----------------------------------------------------
+// All Scan Attempts (Accepted + Rejected) Types
+// ----------------------------------------------------
+
+export type ScanAttemptResult = "ACCEPTED" | "REJECTED";
+
+export interface ScanAttemptItem {
+  attemptId: string;
+  attemptedAt: string;
+  submittedOrderId: string;
+  result: ScanAttemptResult;
+  status: string; // e.g. INVALID_CODE, EVENT_INACTIVE, COUNTER_INACTIVE, RATE_LIMITED, DUPLICATE, etc.
+  rejectionReason?: string | null;
+  eventStatusAtAttempt?: string | null;
+  eventDay?: "DAY_1" | "DAY_2" | string | null;
+  counterId: string;
+  deviceId: string;
+  operator: string;
+  attendeeName?: string | null;
+  entryId?: string | null;
+}
+
+export interface ListScanAttemptsParams {
+  page?: number;
+  pageSize?: number;
+  result?: "ACCEPTED" | "REJECTED";
+  status?: string;
+  eventDay?: "DAY_1" | "DAY_2" | string;
+  counterId?: string;
+  operator?: string;
+  orderId?: string;
+  from?: string;
+  to?: string;
+  sortBy?: "attemptedAt" | "status" | "orderId" | "counterId";
+  sortOrder?: "asc" | "desc";
+  format?: "json" | "csv" | "xlsx";
+}
+
+export interface ListScanAttemptsResponse {
+  items: ScanAttemptItem[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
 // Backward compatible Counter model
 export interface Counter {
   id: string;

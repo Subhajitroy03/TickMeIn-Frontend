@@ -20,7 +20,10 @@ import type {
   ListCheckInEntriesResponse,
   ListCountersParams,
   ListCountersResponse,
+  ListScanAttemptsParams,
+  ListScanAttemptsResponse,
   LoginResponseData,
+  ScanAttemptItem,
   UpdateAttendeeInput,
   UpdateCounterInput,
   UpdateEventInput,
@@ -591,6 +594,115 @@ export async function downloadCheckInEntriesExport(
 
   const blob = await res.blob();
   let filename = `kratu-checkin-entries.${format}`;
+  const disposition = res.headers.get("Content-Disposition");
+  if (disposition) {
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    if (match && match[1]) {
+      filename = match[1];
+    }
+  }
+
+  if (typeof window !== "undefined") {
+    const objectUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(objectUrl);
+  }
+}
+
+// ----------------------------------------------------
+// All Scan Attempts (Accepted + Rejected) APIs
+// ----------------------------------------------------
+
+export async function listScanAttempts(
+  params: ListScanAttemptsParams = {}
+): Promise<ListScanAttemptsResponse> {
+  const query = new URLSearchParams();
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.pageSize !== undefined) query.set("pageSize", String(params.pageSize));
+  if (params.result) query.set("result", params.result);
+  if (params.status && params.status !== "all") query.set("status", params.status);
+  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.counterId && params.counterId !== "all") query.set("counterId", params.counterId.trim());
+  if (params.operator && params.operator.trim()) query.set("operator", params.operator.trim());
+  if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
+  if (params.from && params.from.trim()) query.set("from", params.from.trim());
+  if (params.to && params.to.trim()) query.set("to", params.to.trim());
+  if (params.sortBy) query.set("sortBy", params.sortBy);
+  if (params.sortOrder) query.set("sortOrder", params.sortOrder);
+  query.set("format", "json");
+
+  const endpoint = `/reports/attempts?${query.toString()}`;
+  const res = await request<ListScanAttemptsResponse>(endpoint, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function downloadScanAttemptsExport(
+  params: Omit<ListScanAttemptsParams, "format">,
+  format: "csv" | "xlsx"
+): Promise<void> {
+  const query = new URLSearchParams();
+  if (params.result) query.set("result", params.result);
+  if (params.status && params.status !== "all") query.set("status", params.status);
+  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.counterId && params.counterId !== "all") query.set("counterId", params.counterId.trim());
+  if (params.operator && params.operator.trim()) query.set("operator", params.operator.trim());
+  if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
+  if (params.from && params.from.trim()) query.set("from", params.from.trim());
+  if (params.to && params.to.trim()) query.set("to", params.to.trim());
+  if (params.sortBy) query.set("sortBy", params.sortBy);
+  if (params.sortOrder) query.set("sortOrder", params.sortOrder);
+  query.set("format", format);
+
+  const token = getStoredToken();
+  if (!token || isTokenExpired()) {
+    notifyUnauthorized();
+    throw new ApiError("Session expired", 401, "TOKEN_EXPIRED");
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/reports/attempts?${query.toString()}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept:
+          format === "csv"
+            ? "text/csv, application/json"
+            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json",
+      },
+    });
+  } catch (err: unknown) {
+    throw new ApiError(
+      "Unable to connect to the server for export. Please check your network connection.",
+      0,
+      "NETWORK_ERROR"
+    );
+  }
+
+  if (!res.ok) {
+    let errorMsg = `Export failed with status ${res.status}`;
+    try {
+      const json = await res.json();
+      if (json.message) errorMsg = json.message;
+    } catch {}
+    if (res.status === 401) notifyUnauthorized();
+    throw new ApiError(errorMsg, res.status);
+  }
+
+  const blob = await res.blob();
+  const prefix = params.result === "REJECTED" ? "kratu-failed-scans" : "kratu-scan-attempts";
+  let filename = `${prefix}.${format}`;
   const disposition = res.headers.get("Content-Disposition");
   if (disposition) {
     const match = disposition.match(/filename="?([^";]+)"?/i);

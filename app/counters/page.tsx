@@ -452,14 +452,6 @@ export default function CountersPage() {
               ),
             },
             {
-              header: "Last Login",
-              cell: (c) => (
-                <span className="text-xs text-slate-500">
-                  {c.lastLoginAt ? fmtTime(c.lastLoginAt) : "Never"}
-                </span>
-              ),
-            },
-            {
               header: "Actions",
               cell: (c) => (
                 <div className="flex items-center gap-1.5">
