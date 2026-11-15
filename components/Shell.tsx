@@ -48,7 +48,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             priority
           />
         </div>
-        <div className="mt-1 truncate text-xs text-slate-500">{eventDisplayName}</div>
       </div>
       <nav className="flex-1 space-y-0.5 p-3" aria-label="Main">
         {nav.map(({ href, label, icon: Icon }) => {
