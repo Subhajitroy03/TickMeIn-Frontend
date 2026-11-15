@@ -45,7 +45,6 @@ export default function ScansPage() {
   const [eventDay, setEventDay] = useState("all");
   const [counterId, setCounterId] = useState("all");
   const [operator, setOperator] = useState("");
-  const [specificStatus, setSpecificStatus] = useState("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [sortBy, setSortBy] = useState<string>("default");
@@ -101,7 +100,6 @@ export default function ScansPage() {
           page: targetPage,
           pageSize,
           result: resultFilter,
-          status: specificStatus !== "all" ? specificStatus : undefined,
           orderId: orderId.trim() || undefined,
           eventDay: eventDay !== "all" ? eventDay : undefined,
           counterId: counterId !== "all" ? counterId : undefined,
@@ -125,7 +123,7 @@ export default function ScansPage() {
 
   useEffect(() => {
     loadRecords(page);
-  }, [activeTab, page, pageSize, eventDay, counterId, specificStatus, sortBy, sortOrder]);
+  }, [activeTab, page, pageSize, eventDay, counterId, sortBy, sortOrder]);
 
   const handleSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -162,7 +160,6 @@ export default function ScansPage() {
         await api.downloadScanAttemptsExport(
           {
             result: activeTab === "failed" ? "REJECTED" : undefined,
-            status: specificStatus !== "all" ? specificStatus : undefined,
             orderId: orderId.trim() || undefined,
             eventDay: eventDay !== "all" ? eventDay : undefined,
             counterId: counterId !== "all" ? counterId : undefined,
@@ -286,26 +283,6 @@ export default function ScansPage() {
                 </option>
               ))}
             </select>
-
-            {/* Rejection Status filter (when on All or Failed tab) */}
-            {activeTab !== "accepted" && (
-              <select
-                className="input !w-auto text-xs"
-                value={specificStatus}
-                onChange={(e) => {
-                  setSpecificStatus(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Filter by Scan Status"
-              >
-                <option value="all">All Statuses</option>
-                <option value="INVALID_CODE">INVALID_CODE</option>
-                <option value="EVENT_INACTIVE">EVENT_INACTIVE</option>
-                <option value="COUNTER_INACTIVE">COUNTER_INACTIVE</option>
-                <option value="DUPLICATE">DUPLICATE</option>
-                <option value="RATE_LIMITED">RATE_LIMITED</option>
-              </select>
-            )}
 
             <div className="flex items-center gap-1.5 text-xs text-slate-600">
               <span>From:</span>
