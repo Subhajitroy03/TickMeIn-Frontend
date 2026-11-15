@@ -437,6 +437,157 @@ export interface ListScanAttemptsResponse {
   };
 }
 
+// ----------------------------------------------------
+// Report Types (Summary, Consolidated, Counters, Operators, Recent)
+// ----------------------------------------------------
+
+export interface ReportSummaryEvent {
+  id: string;
+  eventName: string;
+  day1Date: string;
+  day2Date: string;
+  timezone: string;
+  status: "ACTIVE" | "INACTIVE" | string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReportSummaryCountersWise {
+  id: string;
+  counterId: string;
+  deviceId: string;
+  operator: string;
+  isEnabled: boolean;
+  liveStatus: "ACTIVE" | "INACTIVE" | string;
+  entries: number;
+  day1Entries: number;
+  day2Entries: number;
+  uniqueAttendees: number;
+  rejectedAttempts: number;
+  lastEntryAt?: string | null;
+}
+
+export interface ReportSummaryData {
+  event: ReportSummaryEvent;
+  filter: {
+    eventDay?: "DAY_1" | "DAY_2" | string | null;
+  };
+  attendees: {
+    totalRegistered: number;
+  };
+  entries: {
+    total: number;
+    day1: number;
+    day2: number;
+    uniqueAttendees: number;
+  };
+  attempts: {
+    total: number;
+    accepted: number;
+    rejected: number;
+    byStatus: Record<string, number>;
+  };
+  counters: {
+    total: number;
+    active: number;
+    inactive: number;
+    enabled: number;
+    disabled: number;
+  };
+  counterWise: ReportSummaryCountersWise[];
+  recentActivity: unknown[];
+  recentInvalidAttempts: unknown[];
+}
+
+export interface ConsolidatedAttendeeItem {
+  orderId: string;
+  name: string;
+  company?: string | null;
+  registrationType?: string | null;
+  mealPreference?: string | null;
+  contactNo?: string | null;
+  email?: string | null;
+  day1Entries: number;
+  day2Entries: number;
+  totalEntries: number;
+  firstEntryAt?: string | null;
+  lastEntryAt?: string | null;
+}
+
+export interface ListConsolidatedParams {
+  page?: number;
+  pageSize?: number;
+  eventDay?: "DAY_1" | "DAY_2" | string;
+  orderId?: string;
+  from?: string;
+  to?: string;
+  sortBy?: "orderId" | "name" | "totalEntries" | "lastEntryAt";
+  sortOrder?: "asc" | "desc";
+  format?: "json" | "csv" | "xlsx";
+}
+
+export interface ListConsolidatedResponse {
+  items: ConsolidatedAttendeeItem[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface CounterReportItem {
+  id: string;
+  counterId: string;
+  deviceId: string;
+  operator: string;
+  isEnabled: boolean;
+  liveStatus: "ACTIVE" | "INACTIVE" | string;
+  entries: number;
+  day1Entries: number;
+  day2Entries: number;
+  uniqueAttendees: number;
+  rejectedAttempts: number;
+  lastEntryAt?: string | null;
+}
+
+export interface CounterReportParams {
+  eventDay?: "DAY_1" | "DAY_2" | string;
+  from?: string;
+  to?: string;
+  format?: "json" | "csv" | "xlsx";
+}
+
+export interface OperatorReportItem {
+  operator: string;
+  entries: number;
+  day1Entries: number;
+  day2Entries: number;
+  uniqueAttendees: number;
+  countersUsed: number;
+  firstEntryAt?: string | null;
+  lastEntryAt?: string | null;
+}
+
+export interface OperatorReportParams {
+  eventDay?: "DAY_1" | "DAY_2" | string;
+  from?: string;
+  to?: string;
+  format?: "json" | "csv" | "xlsx";
+}
+
+export interface RecentActivityReportItem {
+  id: string;
+  attemptedAt: string;
+  status: string;
+  submittedOrderId: string;
+  rejectionReason?: string | null;
+  eventDay?: string | null;
+  counterIdentifierSnapshot?: string | null;
+  deviceIdSnapshot?: string | null;
+  operatorNameSnapshot?: string | null;
+}
+
 // Backward compatible Counter model
 export interface Counter {
   id: string;

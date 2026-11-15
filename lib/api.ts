@@ -28,6 +28,15 @@ import type {
   UpdateCounterInput,
   UpdateEventInput,
   EventStatus,
+  ReportSummaryData,
+  ConsolidatedAttendeeItem,
+  ListConsolidatedParams,
+  ListConsolidatedResponse,
+  CounterReportItem,
+  CounterReportParams,
+  OperatorReportItem,
+  OperatorReportParams,
+  RecentActivityReportItem,
 } from "./types";
 
 export class ApiError extends Error {
@@ -722,3 +731,304 @@ export async function downloadScanAttemptsExport(
     window.URL.revokeObjectURL(objectUrl);
   }
 }
+
+// ----------------------------------------------------
+// Event Reports APIs
+// ----------------------------------------------------
+
+export async function getReportSummary(eventDay?: string): Promise<ReportSummaryData> {
+  const query = new URLSearchParams();
+  if (eventDay && eventDay !== "all") query.set("eventDay", eventDay);
+  const qStr = query.toString();
+  const endpoint = `/reports/summary${qStr ? `?${qStr}` : ""}`;
+  const res = await request<ReportSummaryData>(endpoint, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function getReportDay(day: "DAY_1" | "DAY_2"): Promise<ReportSummaryData> {
+  const endpoint = `/reports/day/${day}`;
+  const res = await request<ReportSummaryData>(endpoint, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function listConsolidatedAttendees(
+  params: ListConsolidatedParams
+): Promise<ListConsolidatedResponse> {
+  const query = new URLSearchParams();
+  if (params.page) query.set("page", String(params.page));
+  if (params.pageSize) query.set("pageSize", String(params.pageSize));
+  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
+  if (params.from && params.from.trim()) query.set("from", params.from.trim());
+  if (params.to && params.to.trim()) query.set("to", params.to.trim());
+  if (params.sortBy) query.set("sortBy", params.sortBy);
+  if (params.sortOrder) query.set("sortOrder", params.sortOrder);
+  query.set("format", "json");
+
+  const endpoint = `/reports/consolidated?${query.toString()}`;
+  const res = await request<ListConsolidatedResponse>(endpoint, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function downloadConsolidatedExport(
+  params: Omit<ListConsolidatedParams, "format">,
+  format: "csv" | "xlsx"
+): Promise<void> {
+  const query = new URLSearchParams();
+  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
+  if (params.from && params.from.trim()) query.set("from", params.from.trim());
+  if (params.to && params.to.trim()) query.set("to", params.to.trim());
+  if (params.sortBy) query.set("sortBy", params.sortBy);
+  if (params.sortOrder) query.set("sortOrder", params.sortOrder);
+  query.set("format", format);
+
+  const token = getStoredToken();
+  if (!token || isTokenExpired()) {
+    notifyUnauthorized();
+    throw new ApiError("Session expired", 401, "TOKEN_EXPIRED");
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/reports/consolidated?${query.toString()}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept:
+          format === "csv"
+            ? "text/csv, application/json"
+            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json",
+      },
+    });
+  } catch {
+    throw new ApiError(
+      "Unable to connect to the server for export. Please check your network connection.",
+      0,
+      "NETWORK_ERROR"
+    );
+  }
+
+  if (!res.ok) {
+    let errorMsg = `Export failed with status ${res.status}`;
+    try {
+      const json = await res.json();
+      if (json.message) errorMsg = json.message;
+    } catch {}
+    if (res.status === 401) notifyUnauthorized();
+    throw new ApiError(errorMsg, res.status);
+  }
+
+  const blob = await res.blob();
+  let filename = `kratu-consolidated-attendees.${format}`;
+  const disposition = res.headers.get("Content-Disposition");
+  if (disposition) {
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    if (match && match[1]) filename = match[1];
+  }
+
+  if (typeof window !== "undefined") {
+    const objectUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function listCounterReports(
+  params?: CounterReportParams
+): Promise<CounterReportItem[]> {
+  const query = new URLSearchParams();
+  if (params?.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params?.from && params.from.trim()) query.set("from", params.from.trim());
+  if (params?.to && params.to.trim()) query.set("to", params.to.trim());
+  query.set("format", "json");
+
+  const endpoint = `/reports/counters?${query.toString()}`;
+  const res = await request<{ items: CounterReportItem[] }>(endpoint, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data.items;
+}
+
+export async function downloadCounterReportsExport(
+  params: Omit<CounterReportParams, "format">,
+  format: "csv" | "xlsx"
+): Promise<void> {
+  const query = new URLSearchParams();
+  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.from && params.from.trim()) query.set("from", params.from.trim());
+  if (params.to && params.to.trim()) query.set("to", params.to.trim());
+  query.set("format", format);
+
+  const token = getStoredToken();
+  if (!token || isTokenExpired()) {
+    notifyUnauthorized();
+    throw new ApiError("Session expired", 401, "TOKEN_EXPIRED");
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/reports/counters?${query.toString()}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept:
+          format === "csv"
+            ? "text/csv, application/json"
+            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json",
+      },
+    });
+  } catch {
+    throw new ApiError(
+      "Unable to connect to the server for export. Please check your network connection.",
+      0,
+      "NETWORK_ERROR"
+    );
+  }
+
+  if (!res.ok) {
+    let errorMsg = `Export failed with status ${res.status}`;
+    try {
+      const json = await res.json();
+      if (json.message) errorMsg = json.message;
+    } catch {}
+    if (res.status === 401) notifyUnauthorized();
+    throw new ApiError(errorMsg, res.status);
+  }
+
+  const blob = await res.blob();
+  let filename = `kratu-counter-summary.${format}`;
+  const disposition = res.headers.get("Content-Disposition");
+  if (disposition) {
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    if (match && match[1]) filename = match[1];
+  }
+
+  if (typeof window !== "undefined") {
+    const objectUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function listOperatorReports(
+  params?: OperatorReportParams
+): Promise<OperatorReportItem[]> {
+  const query = new URLSearchParams();
+  if (params?.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params?.from && params.from.trim()) query.set("from", params.from.trim());
+  if (params?.to && params.to.trim()) query.set("to", params.to.trim());
+  query.set("format", "json");
+
+  const endpoint = `/reports/operators?${query.toString()}`;
+  const res = await request<{ items: OperatorReportItem[] }>(endpoint, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data.items;
+}
+
+export async function downloadOperatorReportsExport(
+  params: Omit<OperatorReportParams, "format">,
+  format: "csv" | "xlsx"
+): Promise<void> {
+  const query = new URLSearchParams();
+  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.from && params.from.trim()) query.set("from", params.from.trim());
+  if (params.to && params.to.trim()) query.set("to", params.to.trim());
+  query.set("format", format);
+
+  const token = getStoredToken();
+  if (!token || isTokenExpired()) {
+    notifyUnauthorized();
+    throw new ApiError("Session expired", 401, "TOKEN_EXPIRED");
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/reports/operators?${query.toString()}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept:
+          format === "csv"
+            ? "text/csv, application/json"
+            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json",
+      },
+    });
+  } catch {
+    throw new ApiError(
+      "Unable to connect to the server for export. Please check your network connection.",
+      0,
+      "NETWORK_ERROR"
+    );
+  }
+
+  if (!res.ok) {
+    let errorMsg = `Export failed with status ${res.status}`;
+    try {
+      const json = await res.json();
+      if (json.message) errorMsg = json.message;
+    } catch {}
+    if (res.status === 401) notifyUnauthorized();
+    throw new ApiError(errorMsg, res.status);
+  }
+
+  const blob = await res.blob();
+  let filename = `kratu-operator-summary.${format}`;
+  const disposition = res.headers.get("Content-Disposition");
+  if (disposition) {
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    if (match && match[1]) filename = match[1];
+  }
+
+  if (typeof window !== "undefined") {
+    const objectUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function listRecentActivity(limit = 25): Promise<RecentActivityReportItem[]> {
+  const endpoint = `/reports/recent?limit=${limit}`;
+  const res = await request<{ items: RecentActivityReportItem[] }>(endpoint, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data.items;
+}
+

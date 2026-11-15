@@ -1,14 +1,37 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarPlus, Loader2 } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 import { Badge, Stat } from "@/components/ui";
-import { overviewSummary as s } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
+import * as api from "@/lib/api";
+import type { ReportSummaryData } from "@/lib/types";
 
 export default function Overview() {
-  const { event, eventLoading, eventNotFound, settings, counters, counterSummary, totalAttendees } = useApp();
+  const { event, eventLoading, eventNotFound, settings, counters, counterSummary, totalAttendees } =
+    useApp();
+  const [summary, setSummary] = useState<ReportSummaryData | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getReportSummary()
+      .then((data) => {
+        if (active) setSummary(data);
+      })
+      .catch(() => {
+        // Fallback silently to AppProvider context
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const registeredCount = summary?.attendees?.totalRegistered ?? totalAttendees;
+  const totalEntriesCount = summary?.entries?.total ?? 0;
+  const uniqueCount = summary?.entries?.uniqueAttendees ?? 0;
 
   return (
     <div className="flex min-h-[calc(100vh-8rem)] flex-col justify-center gap-8">
@@ -54,18 +77,40 @@ export default function Overview() {
       )}
 
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat className="p-8" label="Total registered attendees" value={totalAttendees} />
-        <Stat className="p-8" label="Total entries today" value={s.entriesToday} hint="Day 2, accepted scans" />
-        <Stat className="p-8" label="Unique attendees checked in" value={s.uniqueToday} hint="Distinct attendee IDs today" />
+        <Stat className="p-8" label="Total registered attendees" value={registeredCount} />
+        <Stat
+          className="p-8"
+          label="Total accepted entries"
+          value={totalEntriesCount}
+          hint={
+            summary
+              ? `Day 1: ${summary.entries.day1} · Day 2: ${summary.entries.day2}`
+              : "Accepted check-in scans"
+          }
+        />
+        <Stat
+          className="p-8"
+          label="Unique attendees checked in"
+          value={uniqueCount}
+          hint="Distinct attendee orders admitted"
+        />
         <Stat
           className="p-8"
           label="Active counters"
           value={
-            counterSummary
+            summary?.counters
+              ? `${summary.counters.active} / ${summary.counters.total}`
+              : counterSummary
               ? `${counterSummary.active} / ${counterSummary.enabled + counterSummary.disabled}`
               : `${counters.filter((c) => c.liveStatus === "ACTIVE").length} / ${counters.length}`
           }
-          hint={counterSummary ? `${counterSummary.enabled} enabled` : undefined}
+          hint={
+            summary?.counters
+              ? `${summary.counters.enabled} enabled`
+              : counterSummary
+              ? `${counterSummary.enabled} enabled`
+              : undefined
+          }
         />
       </div>
     </div>
