@@ -195,7 +195,6 @@ export interface ApiAttendee {
   mealPreference?: MealPreference | string | null;
   createdAt: string;
   updatedAt: string;
-  entryCount?: number;
 }
 
 export interface AttendeeEntryStats {

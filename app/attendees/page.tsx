@@ -12,8 +12,6 @@ import {
   RefreshCw,
   Search,
   Trash2,
-  UserCheck,
-  UserX,
   Utensils,
 } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
@@ -418,27 +416,6 @@ export default function AttendeesPage() {
                   <span className="text-xs text-slate-400">—</span>
                 )
               ),
-            },
-            {
-              header: "Check-in Status",
-              cell: (a) => {
-                const count = a.entryCount ?? 0;
-                return (
-                  <div className="flex items-center gap-1.5">
-                    {count > 0 ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                        <UserCheck className="h-3 w-3" />
-                        Present ({count})
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">
-                        <UserX className="h-3 w-3 text-slate-400" />
-                        Absent
-                      </span>
-                    )}
-                  </div>
-                );
-              },
             },
             {
               header: "Registered",
@@ -870,7 +847,7 @@ export default function AttendeesPage() {
                 }`}
                 onClick={() => setDetailTab("entries")}
               >
-                Accepted Scans ({detailData?.entryStats?.totalEntries ?? selectedAttendee.entryCount ?? 0})
+                Accepted Scans ({detailData?.entryStats?.totalEntries ?? 0})
               </button>
               <button
                 className={`py-2 px-4 text-xs font-medium border-b-2 -mb-px ${
@@ -913,7 +890,7 @@ export default function AttendeesPage() {
                     <div>
                       <span className="text-xs text-slate-400">Total Entries</span>
                       <p className="text-xl font-bold text-slate-900">
-                        {detailData?.entryStats?.totalEntries ?? selectedAttendee.entryCount ?? 0}
+                        {detailData?.entryStats?.totalEntries ?? 0}
                       </p>
                     </div>
                     <div>
