@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { BarChart3, CalendarDays, LayoutDashboard, LogOut, Menu, MonitorSmartphone, ScanBarcode, Settings, Upload, Users, X } from "lucide-react";
+import { BarChart3, CalendarDays, LayoutDashboard, LogOut, Menu, MonitorSmartphone, ScanBarcode, Settings, ShieldCheck, Upload, Users, X } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { fmtDate } from "@/lib/format";
 
@@ -14,6 +14,7 @@ const nav = [
   { href: "/counters", label: "Counters & Devices", icon: MonitorSmartphone },
   { href: "/scans", label: "Scan Records", icon: ScanBarcode },
   { href: "/reports", label: "Reports", icon: BarChart3 },
+  { href: "/moderators", label: "Moderators", icon: ShieldCheck },
   { href: "/settings", label: "Event Settings", icon: Settings },
 ];
 
@@ -21,11 +22,23 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const { event, settings, admin, logout } = useApp();
-  const current = nav.find((n) => (n.href === "/" ? path === "/" : path.startsWith(n.href))) ?? nav[0];
 
-  const adminEmail = admin?.email || "admin@example.com";
-  const adminRole = admin?.role === "admin" ? "Event Administrator" : (admin?.role || "Administrator");
-  const initials = adminEmail.slice(0, 2).toUpperCase();
+  const isModerator = admin?.role === "moderator";
+  const allowedModeratorHrefs = ["/", "/attendees", "/scans"];
+  const navItems = isModerator
+    ? nav.filter((n) => allowedModeratorHrefs.includes(n.href))
+    : nav;
+
+  const current = navItems.find((n) => (n.href === "/" ? path === "/" : path.startsWith(n.href))) ?? navItems[0];
+
+  const adminIdentifier = admin?.email || admin?.loginId || "admin@example.com";
+  const adminEmail = adminIdentifier;
+  const adminRole = admin?.role === "moderator"
+    ? "Moderator"
+    : admin?.role === "admin"
+      ? "Event Administrator"
+      : (admin?.role || "Administrator");
+  const initials = adminIdentifier.slice(0, 2).toUpperCase();
   const eventDisplayName = event?.eventName || settings.name || "Event";
 
   const sidebar = (
@@ -50,7 +63,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
       <nav className="flex-1 space-y-0.5 p-3" aria-label="Main">
-        {nav.map(({ href, label, icon: Icon }) => {
+        {navItems.map(({ href, label, icon: Icon }) => {
           const active = href === current.href;
           return (
             <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={active ? "page" : undefined}
@@ -63,7 +76,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <div className="flex items-center gap-3 px-2 py-2">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white">{initials}</div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-medium text-slate-900" title={adminEmail}>{adminEmail}</div>
+            <div className="truncate text-sm font-medium text-slate-900" title={adminIdentifier}>{adminIdentifier}</div>
             <div className="text-xs text-slate-500">{adminRole}</div>
           </div>
         </div>
@@ -99,7 +112,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 {fmtDate(event.day1Date)} – {fmtDate(event.day2Date)}
               </div>
             ) : null}
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white" title={`${adminEmail} (${adminRole})`}>
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white" title={`${adminIdentifier} (${adminRole})`}>
               {initials}
             </div>
           </div>

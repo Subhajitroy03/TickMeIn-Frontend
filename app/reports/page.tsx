@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
@@ -39,7 +40,21 @@ const CATS = [
 type Cat = (typeof CATS)[number];
 
 export default function ReportsPage() {
-  const { toast, counters } = useApp();
+  const router = useRouter();
+  const { toast, counters, admin } = useApp();
+
+  const isModerator = admin?.role?.toLowerCase() === "moderator";
+
+  useEffect(() => {
+    if (isModerator) {
+      router.replace("/");
+    }
+  }, [isModerator, router]);
+
+  if (isModerator) {
+    return null;
+  }
+
   const [cat, setCat] = useState<Cat>("Overview");
 
   // Filters

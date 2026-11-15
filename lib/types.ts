@@ -15,15 +15,46 @@ export interface ApiEvent {
 }
 
 export interface AdminUser {
-  email: string;
-  role?: string;
+  id?: string;
+  email?: string;
+  loginId?: string;
+  role?: "admin" | "moderator" | string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface LoginResponseData {
   token: string;
   tokenType: string;
   expiresAt: string;
-  admin: AdminUser;
+  admin?: AdminUser;
+  moderator?: {
+    id: string;
+    loginId?: string;
+    email?: string;
+    role: string;
+  };
+}
+
+export interface ApiModerator {
+  id: string;
+  loginId?: string;
+  email?: string;
+  role: "moderator" | string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateModeratorInput {
+  loginId?: string;
+  email?: string;
+  password: string;
+}
+
+export interface UpdateModeratorInput {
+  loginId?: string;
+  email?: string;
+  password?: string;
 }
 
 export interface CreateEventInput {

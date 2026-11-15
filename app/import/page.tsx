@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -21,7 +22,21 @@ import type { ImportConfirmResponse, ImportPreviewResponse } from "@/lib/types";
 import * as api from "@/lib/api";
 
 export default function ImportPage() {
-  const { toast, refreshTotalAttendees } = useApp();
+  const router = useRouter();
+  const { toast, refreshTotalAttendees, admin } = useApp();
+
+  const isModerator = admin?.role?.toLowerCase() === "moderator";
+
+  useEffect(() => {
+    if (isModerator) {
+      router.replace("/");
+    }
+  }, [isModerator, router]);
+
+  if (isModerator) {
+    return null;
+  }
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [drag, setDrag] = useState(false);

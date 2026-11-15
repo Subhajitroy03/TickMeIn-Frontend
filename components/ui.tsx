@@ -21,6 +21,10 @@ const tones: Record<string, string> = {
   Absent: "bg-slate-100 text-slate-600 ring-slate-200",
   Upcoming: "bg-indigo-50 text-indigo-700 ring-indigo-200",
   Completed: "bg-slate-100 text-slate-600 ring-slate-200",
+  moderator: "bg-indigo-50 text-indigo-700 ring-indigo-200",
+  Moderator: "bg-indigo-50 text-indigo-700 ring-indigo-200",
+  admin: "bg-purple-50 text-purple-700 ring-purple-200",
+  Admin: "bg-purple-50 text-purple-700 ring-purple-200",
 };
 export function Badge({ value }: { value: string }) {
   return <span className={`inline-flex items-center rounded px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${tones[value] ?? tones.Inactive}`}>{value}</span>;

@@ -4,6 +4,7 @@ import type {
   ApiAttendee,
   ApiCounter,
   ApiEvent,
+  ApiModerator,
   ApiResponse,
   AttendeeActivityResponse,
   AttendeeDetailResponse,
@@ -12,6 +13,7 @@ import type {
   CreateAttendeeInput,
   CreateCounterInput,
   CreateEventInput,
+  CreateModeratorInput,
   ImportConfirmResponse,
   ImportPreviewResponse,
   ListAttendeesParams,
@@ -27,6 +29,7 @@ import type {
   UpdateAttendeeInput,
   UpdateCounterInput,
   UpdateEventInput,
+  UpdateModeratorInput,
   EventStatus,
   ReportSummaryData,
   ConsolidatedAttendeeItem,
@@ -164,10 +167,13 @@ async function request<T>(endpoint: string, options: RequestOptions = {}): Promi
 }
 
 // ----------------------------------------------------
-// Admin Authentication APIs
+// Admin & Moderator Authentication APIs
 // ----------------------------------------------------
 
-export async function adminLogin(credentials: { email: string; password: string }): Promise<LoginResponseData> {
+export async function adminLogin(credentials: {
+  email: string;
+  password: string;
+}): Promise<LoginResponseData> {
   const res = await request<LoginResponseData>("/auth/admin/login", {
     method: "POST",
     body: JSON.stringify({
@@ -185,6 +191,71 @@ export async function getAdminProfile(): Promise<AdminUser> {
     requiresAuth: true,
   });
   return res.data;
+}
+
+// ----------------------------------------------------
+// Moderator Management APIs
+// ----------------------------------------------------
+
+export async function listModerators(): Promise<ApiModerator[]> {
+  const res = await request<ApiModerator[]>("/admin/moderators", {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data || [];
+}
+
+export async function createModerator(payload: CreateModeratorInput): Promise<ApiModerator> {
+  const identifier = (payload.email || payload.loginId || "").trim();
+  const body: Record<string, string> = {
+    password: payload.password,
+  };
+  if (payload.email) body.email = payload.email.trim();
+  if (payload.loginId) body.loginId = payload.loginId.trim();
+  if (!body.email && identifier) body.email = identifier;
+  if (!body.loginId && identifier) body.loginId = identifier;
+
+  const res = await request<ApiModerator>("/admin/moderators", {
+    method: "POST",
+    body: JSON.stringify(body),
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function updateModerator(
+  id: string,
+  payload: UpdateModeratorInput
+): Promise<ApiModerator> {
+  const body: Record<string, string> = {};
+  const identifier = (payload.email || payload.loginId || "").trim();
+  if (payload.email !== undefined && payload.email.trim()) {
+    body.email = payload.email.trim();
+  }
+  if (payload.loginId !== undefined && payload.loginId.trim()) {
+    body.loginId = payload.loginId.trim();
+  }
+  if (identifier && !body.email) body.email = identifier;
+  if (identifier && !body.loginId) body.loginId = identifier;
+
+  if (payload.password !== undefined && payload.password) {
+    body.password = payload.password;
+  }
+
+  const res = await request<ApiModerator>(`/admin/moderators/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function deleteModerator(id: string): Promise<boolean> {
+  const res = await request<{ deleted: boolean }>(`/admin/moderators/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    requiresAuth: true,
+  });
+  return res.data?.deleted ?? true;
 }
 
 // ----------------------------------------------------

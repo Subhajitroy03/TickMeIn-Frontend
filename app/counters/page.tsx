@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import {
   Activity,
   AlertCircle,
@@ -30,7 +31,9 @@ import type {
 import * as api from "@/lib/api";
 
 export default function CountersPage() {
+  const router = useRouter();
   const {
+    admin,
     counters,
     counterSummary,
     counterPagination,
@@ -43,6 +46,18 @@ export default function CountersPage() {
     resetCounterPassword,
     toast,
   } = useApp();
+
+  const isModerator = admin?.role?.toLowerCase() === "moderator";
+
+  useEffect(() => {
+    if (isModerator) {
+      router.replace("/");
+    }
+  }, [isModerator, router]);
+
+  if (isModerator) {
+    return null;
+  }
 
   // Search & Filter State
   const [search, setSearch] = useState("");

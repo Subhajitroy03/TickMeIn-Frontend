@@ -8,9 +8,22 @@ import Shell from "./Shell";
 export default function AppFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { isAuthenticated, authReady } = useApp();
+  const { isAuthenticated, authReady, admin } = useApp();
   const isLoginPage = pathname === "/login";
   const [isNavigating, setIsNavigating] = useState(false);
+
+  const role = (admin?.role || "").trim().toLowerCase();
+  const isModerator = role === "moderator";
+
+  // Allowed paths for moderators: only Overview, Attendees, Scan Records
+  const isAllowedForModerator =
+    pathname === "/" ||
+    pathname === "/attendees" ||
+    pathname.startsWith("/attendees/") ||
+    pathname === "/scans" ||
+    pathname.startsWith("/scans/");
+
+  const isModeratorBlocked = isAuthenticated && isModerator && !isAllowedForModerator;
 
   useEffect(() => {
     setIsNavigating(false);
@@ -47,10 +60,17 @@ export default function AppFrame({ children }: { children: ReactNode }) {
       router.replace("/login");
     } else if (isLoginPage && isAuthenticated) {
       router.replace("/");
+    } else if (isModeratorBlocked) {
+      router.replace("/");
     }
-  }, [authReady, isAuthenticated, isLoginPage, router]);
+  }, [authReady, isAuthenticated, isLoginPage, isModeratorBlocked, router]);
 
-  if (!authReady || (!isLoginPage && !isAuthenticated) || (isLoginPage && isAuthenticated)) {
+  if (
+    !authReady ||
+    (!isLoginPage && !isAuthenticated) ||
+    (isLoginPage && isAuthenticated) ||
+    isModeratorBlocked
+  ) {
     return <LoadingScreen />;
   }
 

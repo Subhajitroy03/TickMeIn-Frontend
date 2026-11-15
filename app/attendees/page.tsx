@@ -28,7 +28,8 @@ import type {
 import * as api from "@/lib/api";
 
 export default function AttendeesPage() {
-  const { toast, refreshTotalAttendees } = useApp();
+  const { toast, refreshTotalAttendees, admin } = useApp();
+  const isModerator = admin?.role === "moderator";
 
   // Attendees list state
   const [attendees, setAttendees] = useState<ApiAttendee[]>([]);
@@ -337,10 +338,12 @@ export default function AttendeesPage() {
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             </button>
 
-            <Link href="/import" className="btn inline-flex items-center gap-1.5">
-              <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-              Import Excel
-            </Link>
+            {!isModerator && (
+              <Link href="/import" className="btn inline-flex items-center gap-1.5">
+                <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                Import Excel
+              </Link>
+            )}
 
             <button className="btn btn-primary inline-flex items-center gap-1.5" onClick={openAdd}>
               <Plus className="h-4 w-4" />

@@ -111,8 +111,8 @@ export default function AppProvider({ children }: { children: ReactNode }) {
 
   // Auth & UI state
   const [toasts, setToasts] = useState<{ id: number; msg: string; kind: Kind }[]>([]);
-  const [admin, setAdmin] = useState<AdminUser | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [admin, setAdmin] = useState<AdminUser | null>(() => getStoredAdmin());
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => Boolean(getStoredToken()));
   const [authReady, setAuthReady] = useState(false);
 
   const toast = useCallback((msg: string, kind: Kind = "success") => {

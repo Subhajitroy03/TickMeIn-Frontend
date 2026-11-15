@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 import * as api from "@/lib/api";
+import type { AdminUser } from "@/lib/types";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -31,14 +32,10 @@ export default function LoginPage() {
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
-      setErrorMessage("Please enter your administrator email address.");
+      setErrorMessage("Please enter your email address.");
       return;
     }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(trimmedEmail)) {
-      setErrorMessage("Please enter a valid email address.");
-      return;
-    }
+
     if (!password) {
       setErrorMessage("Please enter your password.");
       return;
@@ -52,8 +49,16 @@ export default function LoginPage() {
         password,
       });
 
-      login(data.token, data.expiresAt, data.admin);
-      toast(data.admin?.email ? `Welcome back, ${data.admin.email}` : "Signed in successfully", "success");
+      const user: AdminUser = data.admin || (data.moderator ? {
+        id: data.moderator.id,
+        email: (data.moderator as { email?: string; loginId?: string }).email || data.moderator.loginId,
+        loginId: data.moderator.loginId,
+        role: data.moderator.role || "moderator",
+      } : { email: trimmedEmail, role: "admin" });
+
+      login(data.token, data.expiresAt, user);
+      const displayName = user.email || user.loginId || "Administrator";
+      toast(`Welcome back, ${displayName}`, "success");
       router.replace("/");
     } catch (err: unknown) {
       if (err instanceof api.ApiError) {
@@ -128,7 +133,7 @@ export default function LoginPage() {
           </div>
 
           <div className="mb-6 border-t border-slate-100 pt-5">
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">Admin Sign In</h1>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900">Sign In</h1>
             <p className="mt-1 text-sm text-slate-500">Enter your credentials to access the admin portal.</p>
           </div>
 
@@ -159,11 +164,11 @@ export default function LoginPage() {
               <input
                 id="email"
                 className="input"
-                type="email"
+                type="text"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="admin@example.com"
-                autoComplete="email"
+                placeholder="name@example.com"
+                autoComplete="email username"
                 disabled={submitting}
                 required
               />

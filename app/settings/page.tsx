@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   Calendar,
@@ -31,7 +32,9 @@ const TIMEZONES = [
 ];
 
 export default function SettingsPage() {
+  const router = useRouter();
   const {
+    admin,
     event,
     eventLoading,
     eventError,
@@ -42,6 +45,18 @@ export default function SettingsPage() {
     refreshEvent,
     toast,
   } = useApp();
+
+  const isModerator = admin?.role?.toLowerCase() === "moderator";
+
+  useEffect(() => {
+    if (isModerator) {
+      router.replace("/");
+    }
+  }, [isModerator, router]);
+
+  if (isModerator) {
+    return null;
+  }
 
   // Create Event Form State
   const [createName, setCreateName] = useState("");

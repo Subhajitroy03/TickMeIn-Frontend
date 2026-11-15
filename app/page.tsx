@@ -10,9 +10,10 @@ import * as api from "@/lib/api";
 import type { ReportSummaryData } from "@/lib/types";
 
 export default function Overview() {
-  const { event, eventLoading, eventNotFound, settings, counters, counterSummary, totalAttendees } =
+  const { event, eventLoading, eventNotFound, settings, counters, counterSummary, totalAttendees, admin } =
     useApp();
   const [summary, setSummary] = useState<ReportSummaryData | null>(null);
+  const isModerator = admin?.role === "moderator";
 
   useEffect(() => {
     let active = true;
@@ -51,9 +52,11 @@ export default function Overview() {
               There is currently no event created in the system. Create an event to begin check-in operations.
             </p>
           </div>
-          <Link href="/settings" className="btn btn-primary px-5 py-2.5 text-base">
-            Create Event Now
-          </Link>
+          {!isModerator && (
+            <Link href="/settings" className="btn btn-primary px-5 py-2.5 text-base">
+              Create Event Now
+            </Link>
+          )}
         </div>
       ) : (
         <div className="card flex flex-wrap items-center justify-between gap-6 p-8">
@@ -68,11 +71,13 @@ export default function Overview() {
               {event?.timezone || settings.timezone} · Barcode format: Code 128
             </p>
           </div>
-          <div className="flex gap-2">
-            <Link href="/settings" className="btn px-4 py-2 text-base">
-              Manage Event Settings
-            </Link>
-          </div>
+          {!isModerator && (
+            <div className="flex gap-2">
+              <Link href="/settings" className="btn px-4 py-2 text-base">
+                Manage Event Settings
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
