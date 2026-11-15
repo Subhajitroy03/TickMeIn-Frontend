@@ -380,7 +380,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
 
   // Formatted settings object for backward compatibility
   const settings: EventSettings = {
-    name: event?.eventName || "KRATU",
+    name: event?.eventName || "Event",
     start: event?.day1Date || "",
     end: event?.day2Date || "",
     timezone: event?.timezone || "Asia/Kolkata",

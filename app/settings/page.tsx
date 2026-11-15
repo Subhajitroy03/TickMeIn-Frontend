@@ -44,7 +44,7 @@ export default function SettingsPage() {
   } = useApp();
 
   // Create Event Form State
-  const [createName, setCreateName] = useState("KRATU");
+  const [createName, setCreateName] = useState("");
   const [createDay1, setCreateDay1] = useState("2026-11-20");
   const [createDay2, setCreateDay2] = useState("2026-11-21");
   const [createTz, setCreateTz] = useState("Asia/Kolkata");
@@ -226,7 +226,7 @@ export default function SettingsPage() {
                 className="input"
                 value={createName}
                 onChange={(e) => setCreateName(e.target.value)}
-                placeholder="e.g. KRATU 2026"
+                placeholder="e.g. Annual Summit 2026"
                 maxLength={200}
                 required
               />
@@ -389,7 +389,7 @@ export default function SettingsPage() {
               className="input"
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
-              placeholder="e.g. KRATU 2026"
+              placeholder="e.g. Annual Summit 2026"
               maxLength={200}
               required
             />
@@ -449,7 +449,7 @@ export default function SettingsPage() {
               id="s-bc"
               className="input cursor-not-allowed bg-slate-50 text-slate-500"
               disabled
-              title="Code 128 is the required format for KRATU check-in tickets"
+              title="Code 128 is the required format for check-in tickets"
               value="CODE_128"
             >
               <option value="CODE_128">CODE_128 (Standard)</option>

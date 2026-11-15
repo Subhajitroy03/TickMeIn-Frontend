@@ -541,7 +541,7 @@ export default function AttendeesPage() {
                 <input
                   id="att-order"
                   className="input font-mono font-medium"
-                  placeholder="e.g. KRATU-00001"
+                  placeholder="e.g. ORD-00001"
                   maxLength={100}
                   value={createForm.orderId}
                   onChange={(e) => setCreateForm({ ...createForm, orderId: e.target.value })}

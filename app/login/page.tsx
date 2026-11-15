@@ -11,7 +11,7 @@ export default function LoginPage() {
   const router = useRouter();
   const { isAuthenticated, authReady, login, toast } = useApp();
 
-  const [email, setEmail] = useState("admin@kratu.test");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -145,7 +145,7 @@ export default function LoginPage() {
                 type="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="admin@kratu.test"
+                placeholder="admin@example.com"
                 autoComplete="email"
                 disabled={submitting}
                 required

@@ -23,10 +23,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const { event, settings, admin, logout } = useApp();
   const current = nav.find((n) => (n.href === "/" ? path === "/" : path.startsWith(n.href))) ?? nav[0];
 
-  const adminEmail = admin?.email || "admin@kratu.test";
+  const adminEmail = admin?.email || "admin@example.com";
   const adminRole = admin?.role === "admin" ? "Event Administrator" : (admin?.role || "Administrator");
   const initials = adminEmail.slice(0, 2).toUpperCase();
-  const eventDisplayName = event?.eventName || settings.name || "KRATU";
+  const eventDisplayName = event?.eventName || settings.name || "Event";
 
   const sidebar = (
     <div className="flex h-full flex-col">
