@@ -92,11 +92,11 @@ export default function ScansPage() {
           prev.map((item) =>
             (item.attemptId === targetId || (item as any).id === targetId)
               ? {
-                  ...item,
-                  result: nextResult,
-                  status: nextStatus,
-                  rejectionReason: nextReason,
-                }
+                ...item,
+                result: nextResult,
+                status: nextStatus,
+                rejectionReason: nextReason,
+              }
               : item
           )
         );
@@ -104,11 +104,11 @@ export default function ScansPage() {
         setSelectedAttempt((prev) =>
           prev && (prev.attemptId === targetId || (prev as any).id === targetId)
             ? {
-                ...prev,
-                result: nextResult,
-                status: nextStatus,
-                rejectionReason: nextReason,
-              }
+              ...prev,
+              result: nextResult,
+              status: nextStatus,
+              rejectionReason: nextReason,
+            }
             : prev
         );
 
@@ -126,11 +126,11 @@ export default function ScansPage() {
           prev.map((item) =>
             (item.attemptId === targetId || (item as any).id === targetId)
               ? {
-                  ...item,
-                  result: nextResult,
-                  status: nextStatus,
-                  rejectionReason: null,
-                }
+                ...item,
+                result: nextResult,
+                status: nextStatus,
+                rejectionReason: null,
+              }
               : item
           )
         );
@@ -138,11 +138,11 @@ export default function ScansPage() {
         setSelectedAttempt((prev) =>
           prev && (prev.attemptId === targetId || (prev as any).id === targetId)
             ? {
-                ...prev,
-                result: nextResult,
-                status: nextStatus,
-                rejectionReason: null,
-              }
+              ...prev,
+              result: nextResult,
+              status: nextStatus,
+              rejectionReason: null,
+            }
             : prev
         );
 
@@ -279,11 +279,10 @@ export default function ScansPage() {
       {/* Tab Switcher */}
       <div className="flex border-b border-slate-200">
         <button
-          className={`py-3 px-5 text-sm font-semibold border-b-2 -mb-px flex items-center gap-2 transition-colors ${
-            activeTab === "all"
+          className={`py-3 px-5 text-sm font-semibold border-b-2 -mb-px flex items-center gap-2 transition-colors ${activeTab === "all"
               ? "border-indigo-600 text-indigo-700 bg-white"
               : "border-transparent text-slate-500 hover:text-slate-900"
-          }`}
+            }`}
           onClick={() => handleTabChange("all")}
         >
           <ScanBarcode className="h-4 w-4 text-indigo-600" />
@@ -291,11 +290,10 @@ export default function ScansPage() {
         </button>
 
         <button
-          className={`py-3 px-5 text-sm font-semibold border-b-2 -mb-px flex items-center gap-2 transition-colors ${
-            activeTab === "accepted"
+          className={`py-3 px-5 text-sm font-semibold border-b-2 -mb-px flex items-center gap-2 transition-colors ${activeTab === "accepted"
               ? "border-indigo-600 text-indigo-700 bg-white"
               : "border-transparent text-slate-500 hover:text-slate-900"
-          }`}
+            }`}
           onClick={() => handleTabChange("accepted")}
         >
           <CheckCircle2 className="h-4 w-4 text-emerald-600" />
@@ -303,11 +301,10 @@ export default function ScansPage() {
         </button>
 
         <button
-          className={`py-3 px-5 text-sm font-semibold border-b-2 -mb-px flex items-center gap-2 transition-colors ${
-            activeTab === "failed"
+          className={`py-3 px-5 text-sm font-semibold border-b-2 -mb-px flex items-center gap-2 transition-colors ${activeTab === "failed"
               ? "border-indigo-600 text-indigo-700 bg-white"
               : "border-transparent text-slate-500 hover:text-slate-900"
-          }`}
+            }`}
           onClick={() => handleTabChange("failed")}
         >
           <XCircle className="h-4 w-4 text-red-600" />
@@ -637,11 +634,10 @@ export default function ScansPage() {
                   return (
                     <div className="flex items-center gap-1.5">
                       <select
-                        className={`cursor-pointer rounded border px-2 py-0.5 text-xs font-semibold focus:outline-none focus:ring-1 transition-colors ${
-                          a.result === "ACCEPTED"
+                        className={`cursor-pointer rounded border px-2 py-0.5 text-xs font-semibold focus:outline-none focus:ring-1 transition-colors ${a.result === "ACCEPTED"
                             ? "border-emerald-300 bg-emerald-50 text-emerald-800 focus:ring-emerald-400"
                             : "border-red-300 bg-red-50 text-red-800 focus:ring-red-400"
-                        }`}
+                          }`}
                         value={a.result}
                         disabled={isUpdating}
                         onChange={(e) => handleAttemptStatusChange(a, e.target.value)}
@@ -794,7 +790,7 @@ export default function ScansPage() {
                 ["Company", selectedAccepted.company || "—"],
                 ["Contact Number", selectedAccepted.contactNo || "—"],
                 ["Email Address", selectedAccepted.email || "—"],
-                ["Registration Type", selectedAccepted.registrationType || "Standard"],
+                ["Registration Type", selectedAccepted.registrationType || "—"],
                 [
                   "Meal Preference",
                   selectedAccepted.mealPreference ? (

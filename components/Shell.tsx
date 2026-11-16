@@ -14,7 +14,7 @@ const nav = [
   { href: "/counters", label: "Counters & Devices", icon: MonitorSmartphone },
   { href: "/scans", label: "Scan Records", icon: ScanBarcode },
   { href: "/reports", label: "Reports", icon: BarChart3 },
-  { href: "/moderators", label: "Moderators", icon: ShieldCheck },
+  { href: "/account-roles", label: "Account Roles", icon: ShieldCheck },
   { href: "/settings", label: "Event Settings", icon: Settings },
 ];
 
@@ -23,7 +23,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const { event, settings, admin, logout } = useApp();
 
-  const isModerator = admin?.role === "moderator";
+  const isModerator = admin?.role?.toLowerCase() === "moderator";
   const allowedModeratorHrefs = ["/", "/attendees", "/scans"];
   const navItems = isModerator
     ? nav.filter((n) => allowedModeratorHrefs.includes(n.href))

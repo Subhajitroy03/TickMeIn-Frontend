@@ -48,7 +48,7 @@ export async function downloadAttendeeImportTemplate() {
     lastName: "Sharma",
     company: "Example Co",
     contactNo: "9876543210",
-    registrationType: "VIP",
+    registrationType: "Volunteer",
     email: "asha@example.com",
     mealPreference: "Veg",
   });

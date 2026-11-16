@@ -301,10 +301,10 @@ export default function AttendeesPage() {
               aria-label="Filter by Registration Type"
             >
               <option value="">All Registration Types</option>
-              <option value="VIP">VIP</option>
+              <option value="Volunteer">Volunteer</option>
+              <option value="ISA Member">ISA Member</option>
               <option value="Delegate">Delegate</option>
-              <option value="Speaker">Speaker</option>
-              <option value="Standard">Standard</option>
+              <option value="Sponsors">Sponsors</option>
             </select>
 
             <select
@@ -602,10 +602,11 @@ export default function AttendeesPage() {
                 <input
                   id="att-reg"
                   className="input"
-                  placeholder="e.g. VIP, Delegate, Speaker"
+                  placeholder="e.g. Volunteer, ISA Member, Delegate, Sponsors"
                   maxLength={100}
                   value={createForm.registrationType || ""}
                   onChange={(e) => setCreateForm({ ...createForm, registrationType: e.target.value })}
+                  list="reg-type-options"
                 />
               </div>
 
@@ -754,11 +755,20 @@ export default function AttendeesPage() {
                 <input
                   id="edit-att-reg"
                   className="input"
+                  placeholder="e.g. Volunteer, ISA Member, Delegate, Sponsors"
                   maxLength={100}
                   value={editForm.registrationType || ""}
                   onChange={(e) => setEditForm({ ...editForm, registrationType: e.target.value })}
+                  list="reg-type-options"
                 />
               </div>
+
+              <datalist id="reg-type-options">
+                <option value="Volunteer" />
+                <option value="ISA Member" />
+                <option value="Delegate" />
+                <option value="Sponsors" />
+              </datalist>
 
               <div>
                 <label className="label" htmlFor="edit-att-email">

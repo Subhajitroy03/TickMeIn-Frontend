@@ -62,8 +62,10 @@ export default function AppFrame({ children }: { children: ReactNode }) {
       router.replace("/");
     } else if (isModeratorBlocked) {
       router.replace("/");
+    } else if (isAuthenticated && pathname === "/moderators") {
+      router.replace("/account-roles");
     }
-  }, [authReady, isAuthenticated, isLoginPage, isModeratorBlocked, router]);
+  }, [authReady, isAuthenticated, isLoginPage, isModeratorBlocked, pathname, router]);
 
   if (
     !authReady ||
