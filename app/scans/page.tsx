@@ -21,7 +21,7 @@ import {
 import { useApp } from "@/components/AppProvider";
 import { Badge, Detail, Modal, Table } from "@/components/ui";
 import { fmtTime } from "@/lib/format";
-import type { CheckInEntryItem, ScanAttemptItem } from "@/lib/types";
+import type { ScanAttemptItem } from "@/lib/types";
 import * as api from "@/lib/api";
 
 type TabMode = "all" | "accepted" | "failed";
@@ -32,8 +32,6 @@ export default function ScansPage() {
   // Active Tab
   const [activeTab, setActiveTab] = useState<TabMode>("all");
 
-  // State for Accepted Entries (/reports/entries)
-  const [acceptedEntries, setAcceptedEntries] = useState<CheckInEntryItem[]>([]);
   // State for Scan Attempts (/reports/attempts)
   const [scanAttempts, setScanAttempts] = useState<ScanAttemptItem[]>([]);
 
@@ -60,7 +58,6 @@ export default function ScansPage() {
   const [exportingFormat, setExportingFormat] = useState<"csv" | "xlsx" | null>(null);
 
   // Selected item for Details Modal
-  const [selectedAccepted, setSelectedAccepted] = useState<CheckInEntryItem | null>(null);
   const [selectedAttempt, setSelectedAttempt] = useState<ScanAttemptItem | null>(null);
 
   // Updating status state
@@ -88,18 +85,26 @@ export default function ScansPage() {
         const nextStatus = res.status || "NOT_PERMITTED";
         const nextReason = res.rejectionReason || "Manual review failed";
 
-        setScanAttempts((prev) =>
-          prev.map((item) =>
-            (item.attemptId === targetId || (item as any).id === targetId)
-              ? {
-                ...item,
-                result: nextResult,
-                status: nextStatus,
-                rejectionReason: nextReason,
-              }
-              : item
-          )
-        );
+        if (activeTab === "accepted") {
+          // If in Accepted Check-ins tab, remove rejected item from list immediately
+          setScanAttempts((prev) =>
+            prev.filter((item) => (item.attemptId || (item as any).id) !== targetId)
+          );
+          setTotal((prev) => Math.max(0, prev - 1));
+        } else {
+          setScanAttempts((prev) =>
+            prev.map((item) =>
+              (item.attemptId === targetId || (item as any).id === targetId)
+                ? {
+                  ...item,
+                  result: nextResult,
+                  status: nextStatus,
+                  rejectionReason: nextReason,
+                }
+                : item
+            )
+          );
+        }
 
         setSelectedAttempt((prev) =>
           prev && (prev.attemptId === targetId || (prev as any).id === targetId)
@@ -122,18 +127,26 @@ export default function ScansPage() {
           (res.result as "ACCEPTED" | "REJECTED") || "ACCEPTED";
         const nextStatus = res.status || "ACCEPTED";
 
-        setScanAttempts((prev) =>
-          prev.map((item) =>
-            (item.attemptId === targetId || (item as any).id === targetId)
-              ? {
-                ...item,
-                result: nextResult,
-                status: nextStatus,
-                rejectionReason: null,
-              }
-              : item
-          )
-        );
+        if (activeTab === "failed") {
+          // If in Failed Scans tab, remove accepted item from list immediately
+          setScanAttempts((prev) =>
+            prev.filter((item) => (item.attemptId || (item as any).id) !== targetId)
+          );
+          setTotal((prev) => Math.max(0, prev - 1));
+        } else {
+          setScanAttempts((prev) =>
+            prev.map((item) =>
+              (item.attemptId === targetId || (item as any).id === targetId)
+                ? {
+                  ...item,
+                  result: nextResult,
+                  status: nextStatus,
+                  rejectionReason: null,
+                }
+                : item
+            )
+          );
+        }
 
         setSelectedAttempt((prev) =>
           prev && (prev.attemptId === targetId || (prev as any).id === targetId)
@@ -147,10 +160,6 @@ export default function ScansPage() {
         );
 
         toast("Scan result restored to ACCEPTED", "success");
-      }
-
-      if (activeTab === "accepted" || activeTab === "failed") {
-        loadRecords(page);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to update scan status";
@@ -166,7 +175,12 @@ export default function ScansPage() {
     setError(null);
     try {
       const resultFilter =
-        activeTab === "accepted" ? "ACCEPTED" : activeTab === "failed" ? "REJECTED" : undefined;
+        activeTab === "accepted"
+          ? "ACCEPTED"
+          : activeTab === "failed"
+          ? "REJECTED"
+          : undefined;
+
       const sortField =
         sortBy === "default" || sortBy === "scannedAt"
           ? "attemptedAt"
@@ -218,7 +232,11 @@ export default function ScansPage() {
     setExportingFormat(format);
     try {
       const resultFilter =
-        activeTab === "accepted" ? "ACCEPTED" : activeTab === "failed" ? "REJECTED" : undefined;
+        activeTab === "accepted"
+          ? "ACCEPTED"
+          : activeTab === "failed"
+          ? "REJECTED"
+          : undefined;
 
       await api.downloadScanAttemptsExport(
         {
@@ -514,10 +532,7 @@ export default function ScansPage() {
                       )}
                     </div>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Successful check-in
-                    </span>
+                    <span className="text-emerald-700 font-medium">Successful check-in</span>
                   )}
                 </div>
               ),
@@ -564,7 +579,7 @@ export default function ScansPage() {
             Showing <span className="font-medium text-slate-900">{total > 0 ? (page - 1) * pageSize + 1 : 0}</span> to{" "}
             <span className="font-medium text-slate-900">{Math.min(page * pageSize, total)}</span> of{" "}
             <span className="font-medium text-slate-900">{total}</span>{" "}
-            {activeTab === "accepted" ? "check-ins" : "scans"}
+            {activeTab === "accepted" ? "accepted check-ins" : activeTab === "failed" ? "failed scans" : "scans"}
           </div>
 
           <div className="flex items-center gap-3">
@@ -605,57 +620,6 @@ export default function ScansPage() {
           </div>
         </div>
       </div>
-
-      {/* Details Modal for Accepted Check-in */}
-      {selectedAccepted && (
-        <Modal
-          title={`Check-in Record · ${selectedAccepted.orderId}`}
-          onClose={() => setSelectedAccepted(null)}
-          wide
-        >
-          <div className="space-y-4">
-            <Detail
-              rows={[
-                [
-                  "Status",
-                  <span
-                    key="st"
-                    className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200"
-                  >
-                    <CheckCircle2 className="h-3 w-3" />
-                    Accepted Check-in
-                  </span>,
-                ],
-                ["Scanned At", fmtTime(selectedAccepted.scannedAt)],
-                ["Attendee Name", <span key="an" className="font-semibold text-slate-900">{selectedAccepted.attendeeName}</span>],
-                ["Order ID / Barcode", <code key="o" className="font-mono text-xs">{selectedAccepted.orderId}</code>],
-                ["Event Day", selectedAccepted.eventDay === "DAY_1" ? "Day 1" : selectedAccepted.eventDay === "DAY_2" ? "Day 2" : selectedAccepted.eventDay],
-                ["Counter ID", selectedAccepted.counterId],
-                ["Physical Device ID", <span key="d" className="font-mono text-xs text-slate-600">{selectedAccepted.deviceId}</span>],
-                ["Operator", selectedAccepted.operator],
-                ["Company", selectedAccepted.company || "—"],
-                ["Contact Number", selectedAccepted.contactNo || "—"],
-                ["Email Address", selectedAccepted.email || "—"],
-                ["Registration Type", selectedAccepted.registrationType || "—"],
-                [
-                  "Meal Preference",
-                  selectedAccepted.mealPreference ? (
-                    <Badge key="mp" value={selectedAccepted.mealPreference} />
-                  ) : (
-                    "—"
-                  ),
-                ],
-                [
-                  "Transaction ID (UUID)",
-                  <span key="tid" className="font-mono text-xs text-slate-500 break-all">
-                    {selectedAccepted.entryId}
-                  </span>,
-                ],
-              ]}
-            />
-          </div>
-        </Modal>
-      )}
 
       {/* Details Modal for Scan Attempt (Accepted or Rejected) */}
       {selectedAttempt && (

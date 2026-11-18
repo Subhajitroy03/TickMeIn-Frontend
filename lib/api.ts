@@ -795,7 +795,12 @@ export async function downloadScanAttemptsExport(
   }
 
   const blob = await res.blob();
-  const prefix = params.result === "REJECTED" ? "kratu-failed-scans" : "kratu-scan-attempts";
+  const prefix =
+    params.result === "REJECTED"
+      ? "kratu-failed-scans"
+      : params.result === "ACCEPTED"
+      ? "kratu-accepted-scans"
+      : "kratu-scan-attempts";
   let filename = `${prefix}.${format}`;
   const disposition = res.headers.get("Content-Disposition");
   if (disposition) {
