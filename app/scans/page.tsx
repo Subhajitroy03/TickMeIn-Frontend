@@ -148,6 +148,10 @@ export default function ScansPage() {
 
         toast("Scan result restored to ACCEPTED", "success");
       }
+
+      if (activeTab === "accepted" || activeTab === "failed") {
+        loadRecords(page);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to update scan status";
       toast(msg, "error");
@@ -161,51 +165,29 @@ export default function ScansPage() {
     setLoading(true);
     setError(null);
     try {
-      if (activeTab === "accepted") {
-        const sortField =
-          sortBy === "default" || sortBy === "attemptedAt"
-            ? "scannedAt"
-            : (sortBy as "scannedAt" | "orderId" | "name" | "eventDay" | "counterId" | "operator");
+      const resultFilter =
+        activeTab === "accepted" ? "ACCEPTED" : activeTab === "failed" ? "REJECTED" : undefined;
+      const sortField =
+        sortBy === "default" || sortBy === "scannedAt"
+          ? "attemptedAt"
+          : (sortBy as "attemptedAt" | "status" | "orderId" | "counterId");
 
-        const data = await api.listCheckInEntries({
-          page: targetPage,
-          pageSize,
-          orderId: orderId.trim() || undefined,
-          eventDay: eventDay !== "all" ? eventDay : undefined,
-          counterId: counterId !== "all" ? counterId : undefined,
-          operator: operator.trim() || undefined,
-          from: fromDate.trim() || undefined,
-          to: toDate.trim() || undefined,
-          sortBy: sortField,
-          sortOrder,
-        });
-        setAcceptedEntries(data.items);
-        setTotal(data.pagination.total);
-        setTotalPages(data.pagination.totalPages);
-      } else {
-        const resultFilter = activeTab === "failed" ? "REJECTED" : undefined;
-        const sortField =
-          sortBy === "default" || sortBy === "scannedAt"
-            ? "attemptedAt"
-            : (sortBy as "attemptedAt" | "status" | "orderId" | "counterId");
-
-        const data = await api.listScanAttempts({
-          page: targetPage,
-          pageSize,
-          result: resultFilter,
-          orderId: orderId.trim() || undefined,
-          eventDay: eventDay !== "all" ? eventDay : undefined,
-          counterId: counterId !== "all" ? counterId : undefined,
-          operator: operator.trim() || undefined,
-          from: fromDate.trim() || undefined,
-          to: toDate.trim() || undefined,
-          sortBy: sortField,
-          sortOrder,
-        });
-        setScanAttempts(data.items);
-        setTotal(data.pagination.total);
-        setTotalPages(data.pagination.totalPages);
-      }
+      const data = await api.listScanAttempts({
+        page: targetPage,
+        pageSize,
+        result: resultFilter,
+        orderId: orderId.trim() || undefined,
+        eventDay: eventDay !== "all" ? eventDay : undefined,
+        counterId: counterId !== "all" ? counterId : undefined,
+        operator: operator.trim() || undefined,
+        from: fromDate.trim() || undefined,
+        to: toDate.trim() || undefined,
+        sortBy: sortField,
+        sortOrder,
+      });
+      setScanAttempts(data.items);
+      setTotal(data.pagination.total);
+      setTotalPages(data.pagination.totalPages);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to load scan records";
       setError(msg);
@@ -235,36 +217,23 @@ export default function ScansPage() {
   const handleExport = async (format: "csv" | "xlsx") => {
     setExportingFormat(format);
     try {
-      if (activeTab === "accepted") {
-        await api.downloadCheckInEntriesExport(
-          {
-            orderId: orderId.trim() || undefined,
-            eventDay: eventDay !== "all" ? eventDay : undefined,
-            counterId: counterId !== "all" ? counterId : undefined,
-            operator: operator.trim() || undefined,
-            from: fromDate.trim() || undefined,
-            to: toDate.trim() || undefined,
-            sortBy: "scannedAt",
-            sortOrder,
-          },
-          format
-        );
-      } else {
-        await api.downloadScanAttemptsExport(
-          {
-            result: activeTab === "failed" ? "REJECTED" : undefined,
-            orderId: orderId.trim() || undefined,
-            eventDay: eventDay !== "all" ? eventDay : undefined,
-            counterId: counterId !== "all" ? counterId : undefined,
-            operator: operator.trim() || undefined,
-            from: fromDate.trim() || undefined,
-            to: toDate.trim() || undefined,
-            sortBy: "attemptedAt",
-            sortOrder,
-          },
-          format
-        );
-      }
+      const resultFilter =
+        activeTab === "accepted" ? "ACCEPTED" : activeTab === "failed" ? "REJECTED" : undefined;
+
+      await api.downloadScanAttemptsExport(
+        {
+          result: resultFilter,
+          orderId: orderId.trim() || undefined,
+          eventDay: eventDay !== "all" ? eventDay : undefined,
+          counterId: counterId !== "all" ? counterId : undefined,
+          operator: operator.trim() || undefined,
+          from: fromDate.trim() || undefined,
+          to: toDate.trim() || undefined,
+          sortBy: "attemptedAt",
+          sortOrder,
+        },
+        format
+      );
       toast(`Exported ${activeTab} scan records as ${format.toUpperCase()}`, "success");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to export scan records";
@@ -464,301 +433,178 @@ export default function ScansPage() {
         </div>
       )}
 
-      {/* ---------------------------------------------------- */}
-      {/* CASE A: ACCEPTED CHECK-INS TAB (/reports/entries)    */}
-      {/* ---------------------------------------------------- */}
-      {activeTab === "accepted" ? (
-        <div className="card overflow-hidden">
-          <Table
-            loading={loading}
-            rows={acceptedEntries}
-            rowKey={(e) => e.entryId}
-            empty="No accepted check-in scan records found matching your filters."
-            cols={[
-              {
-                header: "Scanned Time",
-                cell: (e) => (
-                  <span className="font-medium text-slate-900 text-xs">{fmtTime(e.scannedAt)}</span>
-                ),
-              },
-              {
-                header: "Order ID / Barcode",
-                cell: (e) => (
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-800">
-                    {e.orderId}
-                  </code>
-                ),
-              },
-              {
-                header: "Attendee Name",
-                cell: (e) => (
-                  <div>
-                    <div className="font-semibold text-slate-900">{e.attendeeName}</div>
-                    {e.company ? <div className="text-xs text-slate-500">{e.company}</div> : null}
-                  </div>
-                ),
-              },
-              {
-                header: "Event Day",
-                cell: (e) => (
-                  <span className="inline-flex rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700">
-                    {e.eventDay === "DAY_1" ? "Day 1" : e.eventDay === "DAY_2" ? "Day 2" : e.eventDay}
-                  </span>
-                ),
-              },
-              {
-                header: "Counter & Device",
-                cell: (e) => (
-                  <div>
-                    <div className="font-medium text-slate-800 text-xs">{e.counterId}</div>
-                    <div className="font-mono text-xs text-slate-400">{e.deviceId}</div>
-                  </div>
-                ),
-              },
-              {
-                header: "Operator",
-                cell: (e) => <span className="text-xs text-slate-700">{e.operator}</span>,
-              },
-              {
-                header: "Status",
-                cell: () => (
-                  <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                    <CheckCircle2 className="h-3 w-3" />
-                    Accepted
-                  </span>
-                ),
-              },
-              {
-                header: "Action",
-                cell: (e) => (
-                  <button
-                    className="btn py-1 px-2.5 text-xs font-medium"
-                    onClick={() => setSelectedAccepted(e)}
-                    title="View complete scan details"
-                  >
-                    Details
-                  </button>
-                ),
-              },
-            ]}
-          />
-
-          {/* Pagination */}
-          <div className="flex flex-wrap items-center justify-between border-t border-slate-200 px-4 py-3 text-sm text-slate-500">
-            <div>
-              Showing <span className="font-medium text-slate-900">{total > 0 ? (page - 1) * pageSize + 1 : 0}</span> to{" "}
-              <span className="font-medium text-slate-900">{Math.min(page * pageSize, total)}</span> of{" "}
-              <span className="font-medium text-slate-900">{total}</span> check-ins
-            </div>
-
-            <div className="flex items-center gap-3">
-              <label className="flex items-center gap-1.5 text-xs">
-                Rows:
-                <select
-                  className="input !w-auto !py-1 text-xs"
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setPage(1);
-                  }}
-                >
-                  {[10, 25, 50, 100].map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="flex gap-1.5">
-                <button
-                  className="btn py-1 px-3 text-xs"
-                  disabled={page <= 1 || loading}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </button>
-                <button
-                  className="btn py-1 px-3 text-xs"
-                  disabled={page >= totalPages || loading}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : (
-        /* ---------------------------------------------------- */
-        /* CASE B: ALL SCANS OR FAILED SCANS (/reports/attempts)*/
-        /* ---------------------------------------------------- */
-        <div className="card overflow-hidden">
-          <Table
-            loading={loading}
-            rows={scanAttempts}
-            rowKey={(a) => a.attemptId || (a as any).id}
-            empty={
-              activeTab === "failed"
-                ? "No failed scan attempts found matching your filters."
-                : "No scan attempts found matching your filters."
-            }
-            cols={[
-              {
-                header: "Scan Time",
-                cell: (a) => (
-                  <span className="font-medium text-slate-900 text-xs">{fmtTime(a.attemptedAt)}</span>
-                ),
-              },
-              {
-                header: "Submitted Order ID",
-                cell: (a) => (
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-800">
-                    {a.submittedOrderId}
-                  </code>
-                ),
-              },
-              {
-                header: "Attendee Name",
-                cell: (a) => (
-                  <span className="text-xs text-slate-800 font-medium">
-                    {a.attendeeName || <span className="text-slate-400 italic">Not Identified</span>}
-                  </span>
-                ),
-              },
-              {
-                header: "Scan Result",
-                cell: (a) => {
-                  const targetId = a.attemptId || (a as any).id;
-                  const isUpdating = updatingAttemptId === targetId;
-                  return (
-                    <div className="flex items-center gap-1.5">
-                      <select
-                        className={`cursor-pointer rounded border px-2 py-0.5 text-xs font-semibold focus:outline-none focus:ring-1 transition-colors ${a.result === "ACCEPTED"
-                            ? "border-emerald-300 bg-emerald-50 text-emerald-800 focus:ring-emerald-400"
-                            : "border-red-300 bg-red-50 text-red-800 focus:ring-red-400"
-                          }`}
-                        value={a.result}
-                        disabled={isUpdating}
-                        onChange={(e) => handleAttemptStatusChange(a, e.target.value)}
-                        title="Change scan result (ACCEPTED / REJECTED)"
-                      >
-                        <option value="ACCEPTED" className="bg-white text-slate-800 font-medium">
-                          ACCEPTED
-                        </option>
-                        <option value="REJECTED" className="bg-white text-slate-800 font-medium">
-                          REJECTED
-                        </option>
-                      </select>
-                      {isUpdating && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
-                      )}
-                    </div>
-                  );
-                },
-              },
-              {
-                header: "Reason / Status",
-                cell: (a) => (
-                  <div className="text-xs">
-                    {a.result === "REJECTED" ? (
-                      <div>
-                        <div className="font-semibold text-red-700">
-                          {a.status === "NOT_PERMITTED" ? "Not Permitted" : a.status}
-                        </div>
-                        {a.rejectionReason && (
-                          <div className="text-slate-500">{a.rejectionReason}</div>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="text-emerald-700 font-medium">Successful check-in</span>
+      {/* Scan Records Table */}
+      <div className="card overflow-hidden">
+        <Table
+          loading={loading}
+          rows={scanAttempts}
+          rowKey={(a) => a.attemptId || (a as any).id}
+          empty={
+            activeTab === "accepted"
+              ? "No accepted check-in scan records found matching your filters."
+              : activeTab === "failed"
+              ? "No failed scan attempts found matching your filters."
+              : "No scan attempts found matching your filters."
+          }
+          cols={[
+            {
+              header: "Scan Time",
+              cell: (a) => (
+                <span className="font-medium text-slate-900 text-xs">{fmtTime(a.attemptedAt)}</span>
+              ),
+            },
+            {
+              header: "Submitted Order ID",
+              cell: (a) => (
+                <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-800">
+                  {a.submittedOrderId}
+                </code>
+              ),
+            },
+            {
+              header: "Attendee Name",
+              cell: (a) => (
+                <span className="text-xs text-slate-800 font-medium">
+                  {a.attendeeName || <span className="text-slate-400 italic">Not Identified</span>}
+                </span>
+              ),
+            },
+            {
+              header: "Scan Result",
+              cell: (a) => {
+                const targetId = a.attemptId || (a as any).id;
+                const isUpdating = updatingAttemptId === targetId;
+                return (
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      className={`cursor-pointer rounded border px-2 py-0.5 text-xs font-semibold focus:outline-none focus:ring-1 transition-colors ${a.result === "ACCEPTED"
+                          ? "border-emerald-300 bg-emerald-50 text-emerald-800 focus:ring-emerald-400"
+                          : "border-red-300 bg-red-50 text-red-800 focus:ring-red-400"
+                        }`}
+                      value={a.result}
+                      disabled={isUpdating}
+                      onChange={(e) => handleAttemptStatusChange(a, e.target.value)}
+                      title="Change scan result (ACCEPTED / REJECTED)"
+                    >
+                      <option value="ACCEPTED" className="bg-white text-slate-800 font-medium">
+                        ACCEPTED
+                      </option>
+                      <option value="REJECTED" className="bg-white text-slate-800 font-medium">
+                        REJECTED
+                      </option>
+                    </select>
+                    {isUpdating && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
                     )}
                   </div>
-                ),
+                );
               },
-              {
-                header: "Event Day",
-                cell: (a) => (
-                  <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                    {a.eventDay === "DAY_1" ? "Day 1" : a.eventDay === "DAY_2" ? "Day 2" : a.eventDay || "—"}
-                  </span>
-                ),
-              },
-              {
-                header: "Counter & Device",
-                cell: (a) => (
-                  <div>
-                    <div className="font-medium text-slate-800 text-xs">{a.counterId}</div>
-                    <div className="font-mono text-xs text-slate-400">{a.deviceId}</div>
-                  </div>
-                ),
-              },
-              {
-                header: "Operator",
-                cell: (a) => <span className="text-xs text-slate-700">{a.operator}</span>,
-              },
-              {
-                header: "Action",
-                cell: (a) => (
-                  <button
-                    className="btn py-1 px-2.5 text-xs font-medium"
-                    onClick={() => setSelectedAttempt(a)}
-                    title="View complete scan details"
-                  >
-                    Details
-                  </button>
-                ),
-              },
-            ]}
-          />
-
-          {/* Pagination */}
-          <div className="flex flex-wrap items-center justify-between border-t border-slate-200 px-4 py-3 text-sm text-slate-500">
-            <div>
-              Showing <span className="font-medium text-slate-900">{total > 0 ? (page - 1) * pageSize + 1 : 0}</span> to{" "}
-              <span className="font-medium text-slate-900">{Math.min(page * pageSize, total)}</span> of{" "}
-              <span className="font-medium text-slate-900">{total}</span> scans
-            </div>
-
-            <div className="flex items-center gap-3">
-              <label className="flex items-center gap-1.5 text-xs">
-                Rows:
-                <select
-                  className="input !w-auto !py-1 text-xs"
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setPage(1);
-                  }}
-                >
-                  {[10, 25, 50, 100].map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="flex gap-1.5">
+            },
+            {
+              header: "Reason / Status",
+              cell: (a) => (
+                <div className="text-xs">
+                  {a.result === "REJECTED" ? (
+                    <div>
+                      <div className="font-semibold text-red-700">
+                        {a.status === "NOT_PERMITTED" ? "Not Permitted" : a.status}
+                      </div>
+                      {a.rejectionReason && (
+                        <div className="text-slate-500">{a.rejectionReason}</div>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Successful check-in
+                    </span>
+                  )}
+                </div>
+              ),
+            },
+            {
+              header: "Event Day",
+              cell: (a) => (
+                <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                  {a.eventDay === "DAY_1" ? "Day 1" : a.eventDay === "DAY_2" ? "Day 2" : a.eventDay || "—"}
+                </span>
+              ),
+            },
+            {
+              header: "Counter & Device",
+              cell: (a) => (
+                <div>
+                  <div className="font-medium text-slate-800 text-xs">{a.counterId}</div>
+                  <div className="font-mono text-xs text-slate-400">{a.deviceId}</div>
+                </div>
+              ),
+            },
+            {
+              header: "Operator",
+              cell: (a) => <span className="text-xs text-slate-700">{a.operator}</span>,
+            },
+            {
+              header: "Action",
+              cell: (a) => (
                 <button
-                  className="btn py-1 px-3 text-xs"
-                  disabled={page <= 1 || loading}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="btn py-1 px-2.5 text-xs font-medium"
+                  onClick={() => setSelectedAttempt(a)}
+                  title="View complete scan details"
                 >
-                  Previous
+                  Details
                 </button>
-                <button
-                  className="btn py-1 px-3 text-xs"
-                  disabled={page >= totalPages || loading}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Next
-                </button>
-              </div>
+              ),
+            },
+          ]}
+        />
+
+        {/* Pagination */}
+        <div className="flex flex-wrap items-center justify-between border-t border-slate-200 px-4 py-3 text-sm text-slate-500">
+          <div>
+            Showing <span className="font-medium text-slate-900">{total > 0 ? (page - 1) * pageSize + 1 : 0}</span> to{" "}
+            <span className="font-medium text-slate-900">{Math.min(page * pageSize, total)}</span> of{" "}
+            <span className="font-medium text-slate-900">{total}</span>{" "}
+            {activeTab === "accepted" ? "check-ins" : "scans"}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-1.5 text-xs">
+              Rows:
+              <select
+                className="input !w-auto !py-1 text-xs"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+              >
+                {[10, 25, 50, 100].map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="flex gap-1.5">
+              <button
+                className="btn py-1 px-3 text-xs"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <button
+                className="btn py-1 px-3 text-xs"
+                disabled={page >= totalPages || loading}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Next
+              </button>
             </div>
           </div>
         </div>
-      )}
+      </div>
 
       {/* Details Modal for Accepted Check-in */}
       {selectedAccepted && (

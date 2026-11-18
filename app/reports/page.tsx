@@ -407,7 +407,11 @@ export default function ReportsPage() {
             />
             <Stat
               label="Accepted Check-ins"
-              value={summaryData?.entries?.total ?? "—"}
+              value={
+                summaryData?.attempts?.accepted !== undefined
+                  ? summaryData.attempts.accepted
+                  : (summaryData?.entries?.total ?? "—")
+              }
               hint={
                 summaryData
                   ? `Day 1: ${summaryData.entries.day1} · Day 2: ${summaryData.entries.day2}`
@@ -416,7 +420,11 @@ export default function ReportsPage() {
             />
             <Stat
               label="Unique Attendees"
-              value={summaryData?.entries?.uniqueAttendees ?? "—"}
+              value={
+                summaryData?.attempts?.accepted === 0
+                  ? 0
+                  : (summaryData?.entries?.uniqueAttendees ?? "—")
+              }
               hint="Distinct attendee orders admitted"
             />
             <Stat

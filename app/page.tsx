@@ -31,8 +31,14 @@ export default function Overview() {
   }, []);
 
   const registeredCount = summary?.attendees?.totalRegistered ?? totalAttendees;
-  const totalEntriesCount = summary?.entries?.total ?? 0;
-  const uniqueCount = summary?.entries?.uniqueAttendees ?? 0;
+  const totalEntriesCount =
+    summary?.attempts?.accepted !== undefined
+      ? summary.attempts.accepted
+      : (summary?.entries?.total ?? 0);
+  const uniqueCount =
+    totalEntriesCount === 0
+      ? 0
+      : (summary?.entries?.uniqueAttendees ?? 0);
 
   return (
     <div className="flex min-h-[calc(100vh-8rem)] flex-col justify-center gap-8">
@@ -88,9 +94,11 @@ export default function Overview() {
           label="Total accepted entries"
           value={totalEntriesCount}
           hint={
-            summary
-              ? `Day 1: ${summary.entries.day1} · Day 2: ${summary.entries.day2}`
-              : "Accepted check-in scans"
+            summary?.attempts?.accepted !== undefined
+              ? `${summary.attempts.accepted} accepted scan attempts`
+              : summary
+                ? `Day 1: ${summary.entries.day1} · Day 2: ${summary.entries.day2}`
+                : "Accepted check-in scans"
           }
         />
         <Stat
@@ -106,15 +114,15 @@ export default function Overview() {
             summary?.counters
               ? `${summary.counters.active} / ${summary.counters.total}`
               : counterSummary
-              ? `${counterSummary.active} / ${counterSummary.enabled + counterSummary.disabled}`
-              : `${counters.filter((c) => c.liveStatus === "ACTIVE").length} / ${counters.length}`
+                ? `${counterSummary.active} / ${counterSummary.enabled + counterSummary.disabled}`
+                : `${counters.filter((c) => c.liveStatus === "ACTIVE").length} / ${counters.length}`
           }
           hint={
             summary?.counters
               ? `${summary.counters.enabled} enabled`
               : counterSummary
-              ? `${counterSummary.enabled} enabled`
-              : undefined
+                ? `${counterSummary.enabled} enabled`
+                : undefined
           }
         />
       </div>
