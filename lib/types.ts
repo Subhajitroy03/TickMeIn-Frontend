@@ -386,6 +386,8 @@ export interface CheckInEntryItem {
   company?: string | null;
   registrationType?: string | null;
   mealPreference?: string | null;
+  result?: string | null;
+  status?: string | null;
   contactNo?: string | null;
   email?: string | null;
   eventDay: "DAY_1" | "DAY_2" | string;
@@ -525,8 +527,33 @@ export interface ReportSummaryData {
     disabled: number;
   };
   counterWise: ReportSummaryCountersWise[];
-  recentActivity: unknown[];
-  recentInvalidAttempts: unknown[];
+  recentActivity: ReportRecentActivityItem[];
+  recentInvalidAttempts: ReportRecentInvalidAttemptItem[];
+}
+
+export interface ReportRecentActivityItem {
+  id: string;
+  attendeeId?: string | null;
+  eventDay?: string | null;
+  orderId: string;
+  attendeeName: string;
+  counterId: string;
+  deviceId: string;
+  operator: string;
+  scannedAt: string;
+}
+
+export interface ReportRecentInvalidAttemptItem {
+  id: string;
+  submittedOrderId: string;
+  attendeeName?: string | null;
+  eventDay?: string | null;
+  status: string;
+  rejectionReason?: string | null;
+  counterId: string;
+  deviceId: string;
+  operator: string;
+  attemptedAt: string;
 }
 
 export interface ConsolidatedAttendeeItem {

@@ -1,4 +1,6 @@
 import { getStoredToken, isTokenExpired, notifyUnauthorized } from "./auth";
+import { downloadCSV, downloadXLSX } from "./export";
+import { fmtTime } from "./format";
 import type {
   AdminUser,
   ApiAttendee,
@@ -623,75 +625,65 @@ export async function downloadCheckInEntriesExport(
   params: Omit<ListCheckInEntriesParams, "format">,
   format: "csv" | "xlsx"
 ): Promise<void> {
-  const query = new URLSearchParams();
-  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
-  if (params.counterId && params.counterId !== "all") query.set("counterId", params.counterId.trim());
-  if (params.operator && params.operator.trim()) query.set("operator", params.operator.trim());
-  if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
-  if (params.from && params.from.trim()) query.set("from", params.from.trim());
-  if (params.to && params.to.trim()) query.set("to", params.to.trim());
-  if (params.sortBy) query.set("sortBy", params.sortBy);
-  if (params.sortOrder) query.set("sortOrder", params.sortOrder);
-  query.set("format", format);
+  const allItems: CheckInEntryItem[] = [];
+  let currentPage = 1;
+  let totalPages = 1;
 
-  const token = getStoredToken();
-  if (!token || isTokenExpired()) {
-    notifyUnauthorized();
-    throw new ApiError("Session expired", 401, "TOKEN_EXPIRED");
-  }
-
-  const baseUrl = getApiBaseUrl();
-  const url = `${baseUrl}/reports/entries?${query.toString()}`;
-
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept:
-          format === "csv"
-            ? "text/csv, application/json"
-            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json",
-      },
+  do {
+    const res = await listCheckInEntries({
+      ...params,
+      page: currentPage,
+      pageSize: 100,
     });
-  } catch (err: unknown) {
-    throw new ApiError(
-      "Unable to connect to the server for export. Please check your network connection.",
-      0,
-      "NETWORK_ERROR"
-    );
-  }
+    allItems.push(...res.items);
+    totalPages = res.pagination.totalPages || 1;
+    currentPage++;
+  } while (currentPage <= totalPages && currentPage <= 50);
 
-  if (!res.ok) {
-    let errorMsg = `Export failed with status ${res.status}`;
-    try {
-      const json = await res.json();
-      if (json.message) errorMsg = json.message;
-    } catch {}
-    if (res.status === 401) notifyUnauthorized();
-    throw new ApiError(errorMsg, res.status);
-  }
+  const defaultCols = [
+    "Scanned Time",
+    "Order ID",
+    "Attendee Name",
+    "Company",
+    "Registration Type",
+    "Meal Preference",
+    "Status",
+    "Event Day",
+    "Counter ID",
+    "Device ID",
+    "Operator",
+    "Contact Number",
+    "Email Address",
+    "Entry ID",
+  ];
 
-  const blob = await res.blob();
-  let filename = `kratu-checkin-entries.${format}`;
-  const disposition = res.headers.get("Content-Disposition");
-  if (disposition) {
-    const match = disposition.match(/filename="?([^";]+)"?/i);
-    if (match && match[1]) {
-      filename = match[1];
-    }
-  }
+  const rows: Record<string, string | number>[] = allItems.map((item) => ({
+    "Scanned Time": fmtTime(item.scannedAt),
+    "Order ID": item.orderId || "—",
+    "Attendee Name": item.attendeeName || "—",
+    "Company": item.company || "—",
+    "Registration Type": item.registrationType || "—",
+    "Meal Preference": item.mealPreference || "—",
+    "Status": item.result || item.status || "ACCEPTED",
+    "Event Day":
+      item.eventDay === "DAY_1"
+        ? "Day 1"
+        : item.eventDay === "DAY_2"
+        ? "Day 2"
+        : item.eventDay || "—",
+    "Counter ID": item.counterId || "—",
+    "Device ID": item.deviceId || "—",
+    "Operator": item.operator || "—",
+    "Contact Number": item.contactNo || "—",
+    "Email Address": item.email || "—",
+    "Entry ID": item.entryId || "—",
+  }));
 
-  if (typeof window !== "undefined") {
-    const objectUrl = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = objectUrl;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.URL.revokeObjectURL(objectUrl);
+  const filename = `kratu-checkin-entries.${format}`;
+  if (format === "xlsx") {
+    await downloadXLSX(rows, filename, "Check-in Entries", defaultCols);
+  } else {
+    downloadCSV(rows, filename, defaultCols);
   }
 }
 

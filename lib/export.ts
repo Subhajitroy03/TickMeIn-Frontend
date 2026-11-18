@@ -11,15 +11,15 @@ const esc = (v: string | number) => { const s = String(v); return /[",\n]/.test(
 export function downloadText(text: string, filename: string) {
   download(new Blob([text], { type: "text/csv;charset=utf-8" }), filename);
 }
-export function downloadCSV(rows: Row[], filename: string) {
-  const cols = Object.keys(rows[0] ?? {});
-  downloadText([cols.map(esc).join(","), ...rows.map((r) => cols.map((c) => esc(r[c])).join(","))].join("\r\n"), filename);
+export function downloadCSV(rows: Row[], filename: string, defaultCols?: string[]) {
+  const cols = rows.length > 0 ? Object.keys(rows[0] ?? {}) : defaultCols ?? [];
+  downloadText([cols.map(esc).join(","), ...rows.map((r) => cols.map((c) => esc(r[c] ?? "")).join(","))].join("\r\n"), filename);
 }
-export async function downloadXLSX(rows: Row[], filename: string, sheet = "Report") {
+export async function downloadXLSX(rows: Row[], filename: string, sheet = "Report", defaultCols?: string[]) {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet(sheet.slice(0, 31));
-  const cols = Object.keys(rows[0] ?? {});
+  const cols = rows.length > 0 ? Object.keys(rows[0] ?? {}) : defaultCols ?? [];
   ws.columns = cols.map((c) => ({ header: c, key: c, width: Math.max(14, c.length + 4) }));
   ws.getRow(1).font = { bold: true };
   rows.forEach((r) => ws.addRow(r));

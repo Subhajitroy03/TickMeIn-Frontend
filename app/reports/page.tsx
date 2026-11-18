@@ -799,6 +799,29 @@ export default function ReportsPage() {
                 header: "Operator",
                 cell: (r) => <span className="text-xs text-slate-700">{r.operator}</span>,
               },
+              {
+                header: "Status",
+                cell: (r) => {
+                  const statusVal = r.result || r.status || "ACCEPTED";
+                  const isAccepted = statusVal.toUpperCase() === "ACCEPTED";
+                  return (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${
+                        isAccepted
+                          ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                          : "bg-red-50 text-red-700 ring-red-200"
+                      }`}
+                    >
+                      {isAccepted ? (
+                        <CheckCircle2 className="h-3 w-3" />
+                      ) : (
+                        <XCircle className="h-3 w-3" />
+                      )}
+                      {statusVal}
+                    </span>
+                  );
+                },
+              },
             ]}
           />
 
