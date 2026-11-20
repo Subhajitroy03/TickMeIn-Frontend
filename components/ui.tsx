@@ -44,11 +44,11 @@ export function useDelay(ms = 350) {
 }
 
 export interface Col<T> { header: string; cell: (r: T) => ReactNode; className?: string; }
-export function Table<T>({ cols, rows, rowKey, loading, empty = "No records match your filters.", className = "" }:
-  { cols: Col<T>[]; rows: T[]; rowKey: (r: T) => string; loading?: boolean; empty?: string; className?: string }) {
+export function Table<T>({ cols, rows, rowKey, loading, empty = "No records match your filters.", className = "", containerClassName = "" }:
+  { cols: Col<T>[]; rows: T[]; rowKey: (r: T) => string; loading?: boolean; empty?: string; className?: string; containerClassName?: string }) {
   return (
-    <div className="overflow-x-auto">
-      <table className={`w-full border-collapse ${className}`}>
+    <div className={`overflow-x-auto table-container ${containerClassName}`}>
+      <table className={`w-full min-w-full border-collapse ${className}`}>
         <thead><tr>{cols.map((c) => <th key={c.header} className={`th ${c.className ?? ""}`} scope="col">{c.header}</th>)}</tr></thead>
         <tbody>
           {loading ? Array.from({ length: 6 }, (_, i) => (

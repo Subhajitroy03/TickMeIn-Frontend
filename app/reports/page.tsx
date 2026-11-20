@@ -524,6 +524,7 @@ export default function ReportsPage() {
                 loading={loading}
                 rows={summaryData.counterWise}
                 rowKey={(r) => r.id}
+                className="min-w-[900px]"
                 empty="No counter activity found."
                 cols={[
                   {
@@ -740,6 +741,7 @@ export default function ReportsPage() {
             loading={loading}
             rows={entriesData.items}
             rowKey={(r) => r.entryId}
+            className="min-w-[1150px]"
             empty="No check-in entries found for the selected filters."
             cols={[
               {
@@ -761,14 +763,10 @@ export default function ReportsPage() {
               {
                 header: "Attendee Name",
                 cell: (r) => (
-                  <div className="max-w-[170px]">
-                    <div className="font-semibold text-slate-800 text-xs truncate" title={r.attendeeName}>
-                      {r.attendeeName}
-                    </div>
+                  <div>
+                    <div className="font-semibold text-slate-900 text-xs">{r.attendeeName}</div>
                     {r.company && (
-                      <div className="text-xs text-slate-400 truncate" title={r.company}>
-                        {r.company}
-                      </div>
+                      <div className="text-xs text-slate-500">{r.company}</div>
                     )}
                   </div>
                 ),
@@ -776,16 +774,12 @@ export default function ReportsPage() {
               {
                 header: "Contact Info",
                 cell: (r) => (
-                  <div className="text-xs max-w-[170px]">
+                  <div className="text-xs">
                     {r.contactNo ? (
-                      <div className="font-medium text-slate-800 truncate" title={r.contactNo}>
-                        {r.contactNo}
-                      </div>
+                      <div className="font-medium text-slate-800">{r.contactNo}</div>
                     ) : null}
                     {r.email ? (
-                      <div className="text-slate-500 truncate text-[11px]" title={r.email}>
-                        {r.email}
-                      </div>
+                      <div className="text-slate-500 font-mono text-[11px]">{r.email}</div>
                     ) : null}
                     {!r.contactNo && !r.email ? <span className="text-slate-400">—</span> : null}
                   </div>
@@ -794,7 +788,7 @@ export default function ReportsPage() {
               {
                 header: "Event Day",
                 cell: (r) => (
-                  <span className="text-xs text-slate-600 whitespace-nowrap">
+                  <span className="text-xs text-slate-600 font-medium">
                     {r.eventDay === "DAY_1" ? "Day 1" : r.eventDay === "DAY_2" ? "Day 2" : r.eventDay || "—"}
                   </span>
                 ),
@@ -811,23 +805,15 @@ export default function ReportsPage() {
               {
                 header: "Counter",
                 cell: (r) => (
-                  <div className="max-w-[170px]">
-                    <div className="font-semibold text-xs text-slate-800 truncate" title={r.counterId}>
-                      {r.counterId}
-                    </div>
-                    <div className="text-xs font-mono text-slate-400 truncate" title={r.deviceId}>
-                      {r.deviceId}
-                    </div>
+                  <div>
+                    <div className="font-medium text-xs text-slate-800">{r.counterId}</div>
+                    <div className="text-xs font-mono text-slate-400">{r.deviceId}</div>
                   </div>
                 ),
               },
               {
                 header: "Operator",
-                cell: (r) => (
-                  <span className="text-xs text-slate-700 truncate max-w-[110px] block" title={r.operator}>
-                    {r.operator}
-                  </span>
-                ),
+                cell: (r) => <span className="text-xs text-slate-700">{r.operator}</span>,
               },
               {
                 header: "Status",
@@ -983,6 +969,7 @@ export default function ReportsPage() {
             loading={loading}
             rows={consolidatedData.items}
             rowKey={(r) => r.orderId}
+            className="min-w-[1100px]"
             empty="No consolidated attendee records found."
             cols={[
               {
@@ -1170,6 +1157,7 @@ export default function ReportsPage() {
             loading={loading}
             rows={counterReports}
             rowKey={(r) => r.id || r.counterId}
+            className="min-w-[950px]"
             empty="No counter statistics found."
             cols={[
               {
@@ -1318,6 +1306,7 @@ export default function ReportsPage() {
             loading={loading}
             rows={operatorReports}
             rowKey={(r) => r.operator}
+            className="min-w-[850px]"
             empty="No operator statistics found."
             cols={[
               {
@@ -1542,6 +1531,7 @@ export default function ReportsPage() {
             loading={loading}
             rows={rejectedAttemptsData.items}
             rowKey={(r) => r.attemptId}
+            className="min-w-[950px]"
             empty="No rejected scan attempts found for the selected filters."
             cols={[
               {
