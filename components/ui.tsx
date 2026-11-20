@@ -43,19 +43,19 @@ export function useDelay(ms = 350) {
   return loading;
 }
 
-export interface Col<T> { header: string; cell: (r: T) => ReactNode; }
-export function Table<T>({ cols, rows, rowKey, loading, empty = "No records match your filters." }:
-  { cols: Col<T>[]; rows: T[]; rowKey: (r: T) => string; loading?: boolean; empty?: string }) {
+export interface Col<T> { header: string; cell: (r: T) => ReactNode; className?: string; }
+export function Table<T>({ cols, rows, rowKey, loading, empty = "No records match your filters.", className = "" }:
+  { cols: Col<T>[]; rows: T[]; rowKey: (r: T) => string; loading?: boolean; empty?: string; className?: string }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse">
-        <thead><tr>{cols.map((c) => <th key={c.header} className="th" scope="col">{c.header}</th>)}</tr></thead>
+      <table className={`w-full border-collapse ${className}`}>
+        <thead><tr>{cols.map((c) => <th key={c.header} className={`th ${c.className ?? ""}`} scope="col">{c.header}</th>)}</tr></thead>
         <tbody>
           {loading ? Array.from({ length: 6 }, (_, i) => (
-            <tr key={i}>{cols.map((c) => <td key={c.header} className="td"><div className="h-3 w-full max-w-24 animate-pulse rounded bg-slate-100" /></td>)}</tr>
+            <tr key={i}>{cols.map((c) => <td key={c.header} className={`td ${c.className ?? ""}`}><div className="h-3 w-full max-w-24 animate-pulse rounded bg-slate-100" /></td>)}</tr>
           )) : rows.length === 0 ? (
             <tr><td className="px-4 py-10 text-center text-sm text-slate-500" colSpan={cols.length}>{empty}</td></tr>
-          ) : rows.map((r) => <tr key={rowKey(r)} className="hover:bg-slate-50/60">{cols.map((c) => <td key={c.header} className="td">{c.cell(r)}</td>)}</tr>)}
+          ) : rows.map((r) => <tr key={rowKey(r)} className="hover:bg-slate-50/60">{cols.map((c) => <td key={c.header} className={`td ${c.className ?? ""}`}>{c.cell(r)}</td>)}</tr>)}
         </tbody>
       </table>
     </div>

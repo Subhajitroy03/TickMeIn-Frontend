@@ -745,7 +745,7 @@ export default function ReportsPage() {
               {
                 header: "Scanned Time",
                 cell: (r) => (
-                  <span className="font-mono text-xs text-slate-600">
+                  <span className="font-mono text-xs text-slate-600 whitespace-nowrap">
                     {fmtTime(r.scannedAt)}
                   </span>
                 ),
@@ -753,51 +753,81 @@ export default function ReportsPage() {
               {
                 header: "Order ID",
                 cell: (r) => (
-                  <span className="font-mono text-xs font-semibold text-slate-900">
+                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-800 whitespace-nowrap">
                     {r.orderId}
-                  </span>
+                  </code>
                 ),
               },
               {
                 header: "Attendee Name",
                 cell: (r) => (
-                  <div>
-                    <span className="font-semibold text-slate-800">{r.attendeeName}</span>
+                  <div className="max-w-[170px]">
+                    <div className="font-semibold text-slate-800 text-xs truncate" title={r.attendeeName}>
+                      {r.attendeeName}
+                    </div>
                     {r.company && (
-                      <div className="text-xs text-slate-400">{r.company}</div>
+                      <div className="text-xs text-slate-400 truncate" title={r.company}>
+                        {r.company}
+                      </div>
                     )}
+                  </div>
+                ),
+              },
+              {
+                header: "Contact Info",
+                cell: (r) => (
+                  <div className="text-xs max-w-[170px]">
+                    {r.contactNo ? (
+                      <div className="font-medium text-slate-800 truncate" title={r.contactNo}>
+                        {r.contactNo}
+                      </div>
+                    ) : null}
+                    {r.email ? (
+                      <div className="text-slate-500 truncate text-[11px]" title={r.email}>
+                        {r.email}
+                      </div>
+                    ) : null}
+                    {!r.contactNo && !r.email ? <span className="text-slate-400">—</span> : null}
                   </div>
                 ),
               },
               {
                 header: "Event Day",
                 cell: (r) => (
-                  <span className="text-xs text-slate-600">
-                    {r.eventDay === "DAY_1" ? "Day 1" : "Day 2"}
+                  <span className="text-xs text-slate-600 whitespace-nowrap">
+                    {r.eventDay === "DAY_1" ? "Day 1" : r.eventDay === "DAY_2" ? "Day 2" : r.eventDay || "—"}
                   </span>
                 ),
               },
               {
-                header: "Reg / Meal",
-                cell: (r) => (
-                  <div className="flex flex-wrap gap-1">
-                    {r.registrationType && <Badge value={r.registrationType} />}
-                    {r.mealPreference && <Badge value={r.mealPreference} />}
-                  </div>
-                ),
+                header: "Reg Type",
+                cell: (r) =>
+                  r.registrationType ? (
+                    <Badge value={r.registrationType} />
+                  ) : (
+                    <span className="text-xs text-slate-400">—</span>
+                  ),
               },
               {
                 header: "Counter",
                 cell: (r) => (
-                  <div>
-                    <span className="font-semibold text-xs text-slate-800">{r.counterId}</span>
-                    <div className="text-xs font-mono text-slate-400">{r.deviceId}</div>
+                  <div className="max-w-[170px]">
+                    <div className="font-semibold text-xs text-slate-800 truncate" title={r.counterId}>
+                      {r.counterId}
+                    </div>
+                    <div className="text-xs font-mono text-slate-400 truncate" title={r.deviceId}>
+                      {r.deviceId}
+                    </div>
                   </div>
                 ),
               },
               {
                 header: "Operator",
-                cell: (r) => <span className="text-xs text-slate-700">{r.operator}</span>,
+                cell: (r) => (
+                  <span className="text-xs text-slate-700 truncate max-w-[110px] block" title={r.operator}>
+                    {r.operator}
+                  </span>
+                ),
               },
               {
                 header: "Status",
@@ -806,7 +836,7 @@ export default function ReportsPage() {
                   const isAccepted = statusVal.toUpperCase() === "ACCEPTED";
                   return (
                     <span
-                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${
+                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold ring-1 ring-inset whitespace-nowrap ${
                         isAccepted
                           ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
                           : "bg-red-50 text-red-700 ring-red-200"
