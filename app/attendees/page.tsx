@@ -76,6 +76,22 @@ export default function AttendeesPage() {
   // Deleting state
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  // Exporting Excel state
+  const [exportingExcel, setExportingExcel] = useState(false);
+
+  const handleExportExcel = async () => {
+    setExportingExcel(true);
+    try {
+      await api.downloadAttendeeExcelExport();
+      toast("Attendee Excel export downloaded successfully", "success");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to export attendees";
+      toast(msg, "error");
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
   // Load attendees
   const loadAttendees = async (targetPage = page) => {
     setLoading(true);
@@ -336,6 +352,21 @@ export default function AttendeesPage() {
               disabled={loading}
             >
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            </button>
+
+            <button
+              type="button"
+              className="btn inline-flex items-center gap-1.5"
+              disabled={exportingExcel}
+              onClick={handleExportExcel}
+              title="Convert and export all attendees to Excel"
+            >
+              {exportingExcel ? (
+                <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
+              ) : (
+                <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+              )}
+              Convert to Excel
             </button>
 
             {!isModerator && (

@@ -593,6 +593,66 @@ export async function importAttendeesConfirm(importId: string): Promise<ImportCo
   return res.data;
 }
 
+export async function downloadAttendeeExcelExport(): Promise<void> {
+  const token = getStoredToken();
+  if (!token || isTokenExpired()) {
+    notifyUnauthorized();
+    throw new ApiError("Session expired or missing authentication token", 401, "TOKEN_EXPIRED");
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/admin/export/attendees`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept:
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/octet-stream",
+      },
+    });
+  } catch (err: unknown) {
+    throw new ApiError(
+      "Unable to connect to the server for export. Please check your network connection.",
+      0,
+      "NETWORK_ERROR"
+    );
+  }
+
+  if (!res.ok) {
+    let errorMsg = `Export failed with status ${res.status}`;
+    try {
+      const json = await res.json();
+      if (json.message) errorMsg = json.message;
+    } catch {}
+    if (res.status === 401) notifyUnauthorized();
+    throw new ApiError(errorMsg, res.status);
+  }
+
+  const blob = await res.blob();
+  let filename = "attendees.xlsx";
+  const disposition = res.headers.get("Content-Disposition");
+  if (disposition) {
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    if (match && match[1]) {
+      filename = match[1];
+    }
+  }
+
+  if (typeof window !== "undefined") {
+    const objectUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(objectUrl);
+  }
+}
+
 // ----------------------------------------------------
 // All Check-in History / Scan Records APIs
 // ----------------------------------------------------
