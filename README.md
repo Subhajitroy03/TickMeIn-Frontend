@@ -1,4 +1,4 @@
-# KRATU Event Check-in – Admin (presentation prototype)
+# KRATU Event Check-in – Admin 
 
 Mock-data frontend only. No backend, authentication or device connectivity.
 
