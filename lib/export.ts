@@ -43,7 +43,7 @@ export async function downloadAttendeeImportTemplate() {
   ];
   ws.getRow(1).font = { bold: true };
   ws.addRow({
-    orderId: "KRATU-00001",
+    orderId: "CMI-00001",
     firstName: "Asha",
     lastName: "Sharma",
     company: "Example Co",
@@ -53,7 +53,7 @@ export async function downloadAttendeeImportTemplate() {
     mealPreference: "Veg",
   });
   ws.addRow({
-    orderId: "KRATU-00002",
+    orderId: "CMI-00002",
     firstName: "Rahul",
     lastName: "Das",
     company: "Example Co",
@@ -67,7 +67,7 @@ export async function downloadAttendeeImportTemplate() {
     new Blob([buf], {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     }),
-    "kratu-attendee-template.xlsx"
+    "tickmein-attendee-template.xlsx"
   );
 }
 

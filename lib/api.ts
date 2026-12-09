@@ -1,21 +1,25 @@
 import { getStoredToken, isTokenExpired, notifyUnauthorized } from "./auth";
 import { downloadCSV, downloadXLSX } from "./export";
 import { fmtTime } from "./format";
+import { normalizeAdminProfile } from "./permissions";
 import type {
   AdminUser,
+  ApiAdminUser,
   ApiAttendee,
   ApiCounter,
   ApiEvent,
-  ApiModerator,
+  ApiPermission,
   ApiResponse,
+  ApiRole,
   AttendeeActivityResponse,
   AttendeeDetailResponse,
   CheckInEntryItem,
   CounterActivityResponse,
+  CreateAdminUserInput,
   CreateAttendeeInput,
   CreateCounterInput,
   CreateEventInput,
-  CreateModeratorInput,
+  CreateRoleInput,
   ImportConfirmResponse,
   ImportPreviewResponse,
   ListAttendeesParams,
@@ -28,10 +32,11 @@ import type {
   ListScanAttemptsResponse,
   LoginResponseData,
   ScanAttemptItem,
+  UpdateAdminUserInput,
   UpdateAttendeeInput,
   UpdateCounterInput,
   UpdateEventInput,
-  UpdateModeratorInput,
+  UpdateRoleInput,
   EventStatus,
   ReportSummaryData,
   ConsolidatedAttendeeItem,
@@ -145,7 +150,7 @@ async function request<T>(endpoint: string, options: RequestOptions = {}): Promi
 
     if (!message) {
       if (status === 401) message = "Invalid credentials or session expired.";
-      else if (status === 403) message = "Access denied. Administrator privileges required.";
+      else if (status === 403) message = "Access denied. You do not have permission to perform this action.";
       else if (status === 404) message = "Resource not found.";
       else if (status === 409) message = "Resource already exists.";
       else if (status === 422) message = "Validation failed. Please check the entered data.";
@@ -169,7 +174,7 @@ async function request<T>(endpoint: string, options: RequestOptions = {}): Promi
 }
 
 // ----------------------------------------------------
-// Admin & Moderator Authentication APIs
+// Admin Authentication APIs
 // ----------------------------------------------------
 
 export async function adminLogin(credentials: {
@@ -184,7 +189,15 @@ export async function adminLogin(credentials: {
     }),
     requiresAuth: false,
   });
-  return res.data;
+  const normalizedAdmin =
+    normalizeAdminProfile(res.data.admin) || {
+      email: credentials.email.trim(),
+      permissions: [],
+    };
+  return {
+    ...res.data,
+    admin: normalizedAdmin,
+  };
 }
 
 export async function getAdminProfile(): Promise<AdminUser> {
@@ -192,80 +205,179 @@ export async function getAdminProfile(): Promise<AdminUser> {
     method: "GET",
     requiresAuth: true,
   });
-  return res.data;
+  return normalizeAdminProfile(res.data) || { email: "", permissions: [] };
 }
 
 // ----------------------------------------------------
-// Moderator Management APIs
+// Permission Catalog & Role Management APIs
 // ----------------------------------------------------
 
-export async function listModerators(): Promise<ApiModerator[]> {
-  const res = await request<ApiModerator[]>("/admin/moderators", {
+export async function listPermissions(): Promise<ApiPermission[]> {
+  const res = await request<ApiPermission[] | { items?: ApiPermission[] }>("/admin/permissions", {
     method: "GET",
     requiresAuth: true,
   });
-  return res.data || [];
+  if (Array.isArray(res.data)) return res.data;
+  if (res.data && Array.isArray(res.data.items)) return res.data.items;
+  return [];
 }
 
-export async function createModerator(payload: CreateModeratorInput): Promise<ApiModerator> {
-  const identifier = (payload.email || payload.loginId || "").trim();
-  const body: Record<string, string> = {
-    password: payload.password,
-  };
-  if (payload.email) body.email = payload.email.trim();
-  if (payload.loginId) body.loginId = payload.loginId.trim();
-  if (!body.email && identifier) body.email = identifier;
-  if (!body.loginId && identifier) body.loginId = identifier;
+export async function listRoles(): Promise<ApiRole[]> {
+  const res = await request<ApiRole[] | { items?: ApiRole[] }>("/admin/roles", {
+    method: "GET",
+    requiresAuth: true,
+  });
+  if (Array.isArray(res.data)) return res.data;
+  if (res.data && Array.isArray(res.data.items)) return res.data.items;
+  return [];
+}
 
-  const res = await request<ApiModerator>("/admin/moderators", {
+export async function getRole(id: string): Promise<ApiRole> {
+  const res = await request<ApiRole>(`/admin/roles/${encodeURIComponent(id)}`, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function createRole(
+  payload: CreateRoleInput
+): Promise<{ role: ApiRole; message: string }> {
+  const body: Record<string, unknown> = {
+    name: payload.name.trim(),
+  };
+  if (payload.description !== undefined && payload.description !== null && payload.description.trim()) {
+    body.description = payload.description.trim();
+  }
+  if (Array.isArray(payload.permissionIds) && payload.permissionIds.length > 0) {
+    body.permissionIds = payload.permissionIds;
+  }
+
+  const res = await request<ApiRole>("/admin/roles", {
     method: "POST",
     body: JSON.stringify(body),
     requiresAuth: true,
   });
-  return res.data;
+  return { role: res.data, message: res.message };
 }
 
-export async function updateModerator(
+export async function updateRole(
   id: string,
-  payload: UpdateModeratorInput
-): Promise<ApiModerator> {
-  const body: Record<string, string> = {};
-  const identifier = (payload.email || payload.loginId || "").trim();
-  if (payload.email !== undefined && payload.email.trim()) {
-    body.email = payload.email.trim();
+  payload: UpdateRoleInput
+): Promise<{ role: ApiRole; message: string }> {
+  const body: Record<string, unknown> = {};
+  if (payload.name !== undefined) {
+    body.name = payload.name.trim();
   }
-  if (payload.loginId !== undefined && payload.loginId.trim()) {
-    body.loginId = payload.loginId.trim();
+  if (payload.description !== undefined) {
+    body.description = payload.description ? payload.description.trim() : "";
   }
-  if (identifier && !body.email) body.email = identifier;
-  if (identifier && !body.loginId) body.loginId = identifier;
-
-  if (payload.password !== undefined && payload.password) {
-    body.password = payload.password;
+  if (payload.permissionIds !== undefined) {
+    body.permissionIds = payload.permissionIds;
   }
 
-  const res = await request<ApiModerator>(`/admin/moderators/${encodeURIComponent(id)}`, {
+  const res = await request<ApiRole>(`/admin/roles/${encodeURIComponent(id)}`, {
     method: "PUT",
     body: JSON.stringify(body),
     requiresAuth: true,
   });
-  return res.data;
+  return { role: res.data, message: res.message };
 }
 
-export async function deleteModerator(id: string): Promise<boolean> {
-  const res = await request<{ deleted: boolean }>(`/admin/moderators/${encodeURIComponent(id)}`, {
+export async function deleteRole(id: string): Promise<{ deleted: boolean; message: string }> {
+  const res = await request<unknown>(`/admin/roles/${encodeURIComponent(id)}`, {
     method: "DELETE",
     requiresAuth: true,
   });
-  return res.data?.deleted ?? true;
+  return { deleted: true, message: res.message };
+}
+
+// ----------------------------------------------------
+// Admin User Management APIs
+// ----------------------------------------------------
+
+export async function listAdminUsers(): Promise<ApiAdminUser[]> {
+  const res = await request<ApiAdminUser[] | { items?: ApiAdminUser[] }>("/admin/users", {
+    method: "GET",
+    requiresAuth: true,
+  });
+  if (Array.isArray(res.data)) return res.data;
+  if (res.data && Array.isArray(res.data.items)) return res.data.items;
+  return [];
+}
+
+export async function createAdminUser(
+  payload: CreateAdminUserInput
+): Promise<{ user: ApiAdminUser; message: string }> {
+  const body = {
+    email: payload.email.trim(),
+    password: payload.password,
+    roleId: payload.roleId,
+  };
+
+  const res = await request<ApiAdminUser>("/admin/users", {
+    method: "POST",
+    body: JSON.stringify(body),
+    requiresAuth: true,
+  });
+  return { user: res.data, message: res.message };
+}
+
+export async function updateAdminUser(
+  id: string,
+  payload: UpdateAdminUserInput
+): Promise<{ user: ApiAdminUser; message: string }> {
+  const body: Record<string, string> = {};
+  if (payload.email !== undefined && payload.email.trim()) {
+    body.email = payload.email.trim();
+  }
+  if (payload.password !== undefined && payload.password) {
+    body.password = payload.password;
+  }
+  if (payload.roleId !== undefined && payload.roleId) {
+    body.roleId = payload.roleId;
+  }
+
+  const res = await request<ApiAdminUser>(`/admin/users/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+    requiresAuth: true,
+  });
+  return { user: res.data, message: res.message };
+}
+
+export async function deleteAdminUser(id: string): Promise<{ deleted: boolean; message: string }> {
+  const res = await request<unknown>(`/admin/users/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    requiresAuth: true,
+  });
+  return { deleted: true, message: res.message };
 }
 
 // ----------------------------------------------------
 // Event Management APIs
 // ----------------------------------------------------
 
-export async function getEvent(): Promise<ApiEvent> {
-  const res = await request<ApiEvent>("/admin/event", {
+export async function listEvents(): Promise<ApiEvent[]> {
+  const res = await request<ApiEvent[] | { items?: ApiEvent[] }>("/admin/events", {
+    method: "GET",
+    requiresAuth: true,
+  });
+  if (Array.isArray(res.data)) return res.data;
+  if (res.data && Array.isArray(res.data.items)) return res.data.items;
+  return [];
+}
+
+export async function getActiveEvent(): Promise<ApiEvent | null> {
+  const res = await request<ApiEvent | null>("/admin/events/active", {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data ?? null;
+}
+
+export async function getEvent(id: string): Promise<ApiEvent> {
+  const res = await request<ApiEvent>(`/admin/events/${encodeURIComponent(id)}`, {
     method: "GET",
     requiresAuth: true,
   });
@@ -275,14 +387,13 @@ export async function getEvent(): Promise<ApiEvent> {
 export async function createEvent(payload: CreateEventInput): Promise<{ event: ApiEvent; message: string }> {
   const body: Record<string, string> = {
     eventName: payload.eventName.trim(),
-    day1Date: payload.day1Date,
-    day2Date: payload.day2Date,
+    eventDate: payload.eventDate,
   };
   if (payload.timezone && payload.timezone.trim()) {
     body.timezone = payload.timezone.trim();
   }
 
-  const res = await request<ApiEvent>("/admin/event", {
+  const res = await request<ApiEvent>("/admin/events", {
     method: "POST",
     body: JSON.stringify(body),
     requiresAuth: true,
@@ -290,22 +401,22 @@ export async function createEvent(payload: CreateEventInput): Promise<{ event: A
   return { event: res.data, message: res.message };
 }
 
-export async function updateEvent(payload: UpdateEventInput): Promise<{ event: ApiEvent; message: string }> {
+export async function updateEvent(
+  id: string,
+  payload: UpdateEventInput
+): Promise<{ event: ApiEvent; message: string }> {
   const body: Record<string, string> = {};
   if (payload.eventName !== undefined && payload.eventName.trim()) {
     body.eventName = payload.eventName.trim();
   }
-  if (payload.day1Date !== undefined) {
-    body.day1Date = payload.day1Date;
-  }
-  if (payload.day2Date !== undefined) {
-    body.day2Date = payload.day2Date;
+  if (payload.eventDate !== undefined && payload.eventDate.trim()) {
+    body.eventDate = payload.eventDate.trim();
   }
   if (payload.timezone !== undefined && payload.timezone.trim()) {
     body.timezone = payload.timezone.trim();
   }
 
-  const res = await request<ApiEvent>("/admin/event", {
+  const res = await request<ApiEvent>(`/admin/events/${encodeURIComponent(id)}`, {
     method: "PUT",
     body: JSON.stringify(body),
     requiresAuth: true,
@@ -313,8 +424,11 @@ export async function updateEvent(payload: UpdateEventInput): Promise<{ event: A
   return { event: res.data, message: res.message };
 }
 
-export async function setEventStatus(status: EventStatus): Promise<{ event: ApiEvent; message: string }> {
-  const res = await request<ApiEvent>("/admin/event/status", {
+export async function setEventStatus(
+  id: string,
+  status: EventStatus
+): Promise<{ event: ApiEvent; message: string }> {
+  const res = await request<ApiEvent>(`/admin/events/${encodeURIComponent(id)}/status`, {
     method: "PATCH",
     body: JSON.stringify({ status }),
     requiresAuth: true,
@@ -361,9 +475,6 @@ export async function createCounter(payload: CreateCounterInput): Promise<{ coun
     password: payload.password,
     assignedOperator: payload.assignedOperator.trim(),
   };
-  if (payload.assignedEventDays && payload.assignedEventDays.length > 0) {
-    body.assignedEventDays = payload.assignedEventDays;
-  }
   if (payload.isEnabled !== undefined) {
     body.isEnabled = payload.isEnabled;
   }
@@ -395,9 +506,6 @@ export async function updateCounter(
   }
   if (payload.assignedOperator !== undefined && payload.assignedOperator.trim()) {
     body.assignedOperator = payload.assignedOperator.trim();
-  }
-  if (payload.assignedEventDays !== undefined && payload.assignedEventDays.length > 0) {
-    body.assignedEventDays = payload.assignedEventDays;
   }
   if (payload.allowMultipleSessions !== undefined) {
     body.allowMultipleSessions = payload.allowMultipleSessions;
@@ -593,7 +701,11 @@ export async function importAttendeesConfirm(importId: string): Promise<ImportCo
   return res.data;
 }
 
-export async function downloadAttendeeExcelExport(): Promise<void> {
+async function downloadAuthenticatedBlob(
+  endpoint: string,
+  defaultFilename: string,
+  acceptHeader: string
+): Promise<void> {
   const token = getStoredToken();
   if (!token || isTokenExpired()) {
     notifyUnauthorized();
@@ -601,7 +713,8 @@ export async function downloadAttendeeExcelExport(): Promise<void> {
   }
 
   const baseUrl = getApiBaseUrl();
-  const url = `${baseUrl}/admin/export/attendees`;
+  const normalizedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
+  const url = `${baseUrl}${normalizedEndpoint}`;
 
   let res: Response;
   try {
@@ -609,11 +722,10 @@ export async function downloadAttendeeExcelExport(): Promise<void> {
       method: "GET",
       headers: {
         Authorization: `Bearer ${token}`,
-        Accept:
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/octet-stream",
+        Accept: acceptHeader,
       },
     });
-  } catch (err: unknown) {
+  } catch {
     throw new ApiError(
       "Unable to connect to the server for export. Please check your network connection.",
       0,
@@ -622,17 +734,26 @@ export async function downloadAttendeeExcelExport(): Promise<void> {
   }
 
   if (!res.ok) {
-    let errorMsg = `Export failed with status ${res.status}`;
+    let errorMsg =
+      res.status === 403
+        ? "Access denied. You do not have permission to export this data."
+        : res.status === 401
+        ? "Invalid credentials or session expired."
+        : `Export failed with status ${res.status}`;
+    let errorCode: string | undefined;
+    let details: unknown;
     try {
-      const json = await res.json();
-      if (json.message) errorMsg = json.message;
+      const json = (await res.json()) as ApiResponse<unknown>;
+      if (json?.message) errorMsg = json.message;
+      errorCode = json?.error?.code;
+      details = json?.error?.details;
     } catch {}
     if (res.status === 401) notifyUnauthorized();
-    throw new ApiError(errorMsg, res.status);
+    throw new ApiError(errorMsg, res.status, errorCode, details);
   }
 
   const blob = await res.blob();
-  let filename = "attendees.xlsx";
+  let filename = defaultFilename;
   const disposition = res.headers.get("Content-Disposition");
   if (disposition) {
     const match = disposition.match(/filename="?([^";]+)"?/i);
@@ -653,6 +774,14 @@ export async function downloadAttendeeExcelExport(): Promise<void> {
   }
 }
 
+export async function downloadAttendeeExcelExport(): Promise<void> {
+  return downloadAuthenticatedBlob(
+    "/admin/export/attendees",
+    "attendees.xlsx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/octet-stream"
+  );
+}
+
 // ----------------------------------------------------
 // All Check-in History / Scan Records APIs
 // ----------------------------------------------------
@@ -663,7 +792,7 @@ export async function listCheckInEntries(
   const query = new URLSearchParams();
   if (params.page !== undefined) query.set("page", String(params.page));
   if (params.pageSize !== undefined) query.set("pageSize", String(params.pageSize));
-  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.eventId && params.eventId !== "all") query.set("eventId", params.eventId.trim());
   if (params.counterId && params.counterId !== "all") query.set("counterId", params.counterId.trim());
   if (params.operator && params.operator.trim()) query.set("operator", params.operator.trim());
   if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
@@ -708,7 +837,7 @@ export async function downloadCheckInEntriesExport(
     "Registration Type",
     "Meal Preference",
     "Status",
-    "Event Day",
+    "Event",
     "Counter ID",
     "Device ID",
     "Operator",
@@ -725,12 +854,7 @@ export async function downloadCheckInEntriesExport(
     "Registration Type": item.registrationType || "—",
     "Meal Preference": item.mealPreference || "—",
     "Status": item.result || item.status || "ACCEPTED",
-    "Event Day":
-      item.eventDay === "DAY_1"
-        ? "Day 1"
-        : item.eventDay === "DAY_2"
-        ? "Day 2"
-        : item.eventDay || "—",
+    "Event": item.eventName || item.eventId || "—",
     "Counter ID": item.counterId || "—",
     "Device ID": item.deviceId || "—",
     "Operator": item.operator || "—",
@@ -739,7 +863,7 @@ export async function downloadCheckInEntriesExport(
     "Entry ID": item.entryId || "—",
   }));
 
-  const filename = `kratu-checkin-entries.${format}`;
+  const filename = `tickmein-checkin-entries.${format}`;
   if (format === "xlsx") {
     await downloadXLSX(rows, filename, "Check-in Entries", defaultCols);
   } else {
@@ -759,7 +883,7 @@ export async function listScanAttempts(
   if (params.pageSize !== undefined) query.set("pageSize", String(params.pageSize));
   if (params.result) query.set("result", params.result);
   if (params.status && params.status !== "all") query.set("status", params.status);
-  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.eventId && params.eventId !== "all") query.set("eventId", params.eventId.trim());
   if (params.counterId && params.counterId !== "all") query.set("counterId", params.counterId.trim());
   if (params.operator && params.operator.trim()) query.set("operator", params.operator.trim());
   if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
@@ -797,7 +921,7 @@ export async function downloadScanAttemptsExport(
   const query = new URLSearchParams();
   if (params.result) query.set("result", params.result);
   if (params.status && params.status !== "all") query.set("status", params.status);
-  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.eventId && params.eventId !== "all") query.set("eventId", params.eventId.trim());
   if (params.counterId && params.counterId !== "all") query.set("counterId", params.counterId.trim());
   if (params.operator && params.operator.trim()) query.set("operator", params.operator.trim());
   if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
@@ -807,91 +931,31 @@ export async function downloadScanAttemptsExport(
   if (params.sortOrder) query.set("sortOrder", params.sortOrder);
   query.set("format", format);
 
-  const token = getStoredToken();
-  if (!token || isTokenExpired()) {
-    notifyUnauthorized();
-    throw new ApiError("Session expired", 401, "TOKEN_EXPIRED");
-  }
-
-  const baseUrl = getApiBaseUrl();
-  const url = `${baseUrl}/reports/attempts?${query.toString()}`;
-
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept:
-          format === "csv"
-            ? "text/csv, application/json"
-            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json",
-      },
-    });
-  } catch (err: unknown) {
-    throw new ApiError(
-      "Unable to connect to the server for export. Please check your network connection.",
-      0,
-      "NETWORK_ERROR"
-    );
-  }
-
-  if (!res.ok) {
-    let errorMsg = `Export failed with status ${res.status}`;
-    try {
-      const json = await res.json();
-      if (json.message) errorMsg = json.message;
-    } catch {}
-    if (res.status === 401) notifyUnauthorized();
-    throw new ApiError(errorMsg, res.status);
-  }
-
-  const blob = await res.blob();
   const prefix =
     params.result === "REJECTED"
-      ? "kratu-failed-scans"
+      ? "tickmein-failed-scans"
       : params.result === "ACCEPTED"
-      ? "kratu-accepted-scans"
-      : "kratu-scan-attempts";
-  let filename = `${prefix}.${format}`;
-  const disposition = res.headers.get("Content-Disposition");
-  if (disposition) {
-    const match = disposition.match(/filename="?([^";]+)"?/i);
-    if (match && match[1]) {
-      filename = match[1];
-    }
-  }
+      ? "tickmein-accepted-scans"
+      : "tickmein-scan-attempts";
 
-  if (typeof window !== "undefined") {
-    const objectUrl = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = objectUrl;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.URL.revokeObjectURL(objectUrl);
-  }
+  return downloadAuthenticatedBlob(
+    `/reports/attempts?${query.toString()}`,
+    `${prefix}.${format}`,
+    format === "csv"
+      ? "text/csv, application/json"
+      : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json"
+  );
 }
 
 // ----------------------------------------------------
 // Event Reports APIs
 // ----------------------------------------------------
 
-export async function getReportSummary(eventDay?: string): Promise<ReportSummaryData> {
+export async function getReportSummary(eventId?: string): Promise<ReportSummaryData> {
   const query = new URLSearchParams();
-  if (eventDay && eventDay !== "all") query.set("eventDay", eventDay);
+  if (eventId && eventId !== "all") query.set("eventId", eventId);
   const qStr = query.toString();
   const endpoint = `/reports/summary${qStr ? `?${qStr}` : ""}`;
-  const res = await request<ReportSummaryData>(endpoint, {
-    method: "GET",
-    requiresAuth: true,
-  });
-  return res.data;
-}
-
-export async function getReportDay(day: "DAY_1" | "DAY_2"): Promise<ReportSummaryData> {
-  const endpoint = `/reports/day/${day}`;
   const res = await request<ReportSummaryData>(endpoint, {
     method: "GET",
     requiresAuth: true,
@@ -905,7 +969,7 @@ export async function listConsolidatedAttendees(
   const query = new URLSearchParams();
   if (params.page) query.set("page", String(params.page));
   if (params.pageSize) query.set("pageSize", String(params.pageSize));
-  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.eventId && params.eventId !== "all") query.set("eventId", params.eventId);
   if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
   if (params.from && params.from.trim()) query.set("from", params.from.trim());
   if (params.to && params.to.trim()) query.set("to", params.to.trim());
@@ -926,7 +990,7 @@ export async function downloadConsolidatedExport(
   format: "csv" | "xlsx"
 ): Promise<void> {
   const query = new URLSearchParams();
-  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.eventId && params.eventId !== "all") query.set("eventId", params.eventId);
   if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
   if (params.from && params.from.trim()) query.set("from", params.from.trim());
   if (params.to && params.to.trim()) query.set("to", params.to.trim());
@@ -934,70 +998,20 @@ export async function downloadConsolidatedExport(
   if (params.sortOrder) query.set("sortOrder", params.sortOrder);
   query.set("format", format);
 
-  const token = getStoredToken();
-  if (!token || isTokenExpired()) {
-    notifyUnauthorized();
-    throw new ApiError("Session expired", 401, "TOKEN_EXPIRED");
-  }
-
-  const baseUrl = getApiBaseUrl();
-  const url = `${baseUrl}/reports/consolidated?${query.toString()}`;
-
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept:
-          format === "csv"
-            ? "text/csv, application/json"
-            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json",
-      },
-    });
-  } catch {
-    throw new ApiError(
-      "Unable to connect to the server for export. Please check your network connection.",
-      0,
-      "NETWORK_ERROR"
-    );
-  }
-
-  if (!res.ok) {
-    let errorMsg = `Export failed with status ${res.status}`;
-    try {
-      const json = await res.json();
-      if (json.message) errorMsg = json.message;
-    } catch {}
-    if (res.status === 401) notifyUnauthorized();
-    throw new ApiError(errorMsg, res.status);
-  }
-
-  const blob = await res.blob();
-  let filename = `kratu-consolidated-attendees.${format}`;
-  const disposition = res.headers.get("Content-Disposition");
-  if (disposition) {
-    const match = disposition.match(/filename="?([^";]+)"?/i);
-    if (match && match[1]) filename = match[1];
-  }
-
-  if (typeof window !== "undefined") {
-    const objectUrl = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = objectUrl;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.URL.revokeObjectURL(objectUrl);
-  }
+  return downloadAuthenticatedBlob(
+    `/reports/consolidated?${query.toString()}`,
+    `tickmein-consolidated-attendees.${format}`,
+    format === "csv"
+      ? "text/csv, application/json"
+      : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json"
+  );
 }
 
 export async function listCounterReports(
   params?: CounterReportParams
 ): Promise<CounterReportItem[]> {
   const query = new URLSearchParams();
-  if (params?.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params?.eventId && params.eventId !== "all") query.set("eventId", params.eventId);
   if (params?.from && params.from.trim()) query.set("from", params.from.trim());
   if (params?.to && params.to.trim()) query.set("to", params.to.trim());
   query.set("format", "json");
@@ -1015,75 +1029,25 @@ export async function downloadCounterReportsExport(
   format: "csv" | "xlsx"
 ): Promise<void> {
   const query = new URLSearchParams();
-  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.eventId && params.eventId !== "all") query.set("eventId", params.eventId);
   if (params.from && params.from.trim()) query.set("from", params.from.trim());
   if (params.to && params.to.trim()) query.set("to", params.to.trim());
   query.set("format", format);
 
-  const token = getStoredToken();
-  if (!token || isTokenExpired()) {
-    notifyUnauthorized();
-    throw new ApiError("Session expired", 401, "TOKEN_EXPIRED");
-  }
-
-  const baseUrl = getApiBaseUrl();
-  const url = `${baseUrl}/reports/counters?${query.toString()}`;
-
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept:
-          format === "csv"
-            ? "text/csv, application/json"
-            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json",
-      },
-    });
-  } catch {
-    throw new ApiError(
-      "Unable to connect to the server for export. Please check your network connection.",
-      0,
-      "NETWORK_ERROR"
-    );
-  }
-
-  if (!res.ok) {
-    let errorMsg = `Export failed with status ${res.status}`;
-    try {
-      const json = await res.json();
-      if (json.message) errorMsg = json.message;
-    } catch {}
-    if (res.status === 401) notifyUnauthorized();
-    throw new ApiError(errorMsg, res.status);
-  }
-
-  const blob = await res.blob();
-  let filename = `kratu-counter-summary.${format}`;
-  const disposition = res.headers.get("Content-Disposition");
-  if (disposition) {
-    const match = disposition.match(/filename="?([^";]+)"?/i);
-    if (match && match[1]) filename = match[1];
-  }
-
-  if (typeof window !== "undefined") {
-    const objectUrl = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = objectUrl;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.URL.revokeObjectURL(objectUrl);
-  }
+  return downloadAuthenticatedBlob(
+    `/reports/counters?${query.toString()}`,
+    `tickmein-counter-summary.${format}`,
+    format === "csv"
+      ? "text/csv, application/json"
+      : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json"
+  );
 }
 
 export async function listOperatorReports(
   params?: OperatorReportParams
 ): Promise<OperatorReportItem[]> {
   const query = new URLSearchParams();
-  if (params?.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params?.eventId && params.eventId !== "all") query.set("eventId", params.eventId);
   if (params?.from && params.from.trim()) query.set("from", params.from.trim());
   if (params?.to && params.to.trim()) query.set("to", params.to.trim());
   query.set("format", "json");
@@ -1101,68 +1065,18 @@ export async function downloadOperatorReportsExport(
   format: "csv" | "xlsx"
 ): Promise<void> {
   const query = new URLSearchParams();
-  if (params.eventDay && params.eventDay !== "all") query.set("eventDay", params.eventDay);
+  if (params.eventId && params.eventId !== "all") query.set("eventId", params.eventId);
   if (params.from && params.from.trim()) query.set("from", params.from.trim());
   if (params.to && params.to.trim()) query.set("to", params.to.trim());
   query.set("format", format);
 
-  const token = getStoredToken();
-  if (!token || isTokenExpired()) {
-    notifyUnauthorized();
-    throw new ApiError("Session expired", 401, "TOKEN_EXPIRED");
-  }
-
-  const baseUrl = getApiBaseUrl();
-  const url = `${baseUrl}/reports/operators?${query.toString()}`;
-
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept:
-          format === "csv"
-            ? "text/csv, application/json"
-            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json",
-      },
-    });
-  } catch {
-    throw new ApiError(
-      "Unable to connect to the server for export. Please check your network connection.",
-      0,
-      "NETWORK_ERROR"
-    );
-  }
-
-  if (!res.ok) {
-    let errorMsg = `Export failed with status ${res.status}`;
-    try {
-      const json = await res.json();
-      if (json.message) errorMsg = json.message;
-    } catch {}
-    if (res.status === 401) notifyUnauthorized();
-    throw new ApiError(errorMsg, res.status);
-  }
-
-  const blob = await res.blob();
-  let filename = `kratu-operator-summary.${format}`;
-  const disposition = res.headers.get("Content-Disposition");
-  if (disposition) {
-    const match = disposition.match(/filename="?([^";]+)"?/i);
-    if (match && match[1]) filename = match[1];
-  }
-
-  if (typeof window !== "undefined") {
-    const objectUrl = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = objectUrl;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.URL.revokeObjectURL(objectUrl);
-  }
+  return downloadAuthenticatedBlob(
+    `/reports/operators?${query.toString()}`,
+    `tickmein-operator-summary.${format}`,
+    format === "csv"
+      ? "text/csv, application/json"
+      : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json"
+  );
 }
 
 export async function listRecentActivity(limit = 25): Promise<RecentActivityReportItem[]> {

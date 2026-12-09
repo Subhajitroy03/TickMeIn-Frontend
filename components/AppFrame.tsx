@@ -2,8 +2,16 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import {
+  canAccessRoute,
+  getAllowedNavSections,
+  getDefaultAllowedRoute,
+  getNavSectionForPath,
+} from "@/lib/permissions";
+import AccessDenied from "./AccessDenied";
 import { useApp } from "./AppProvider";
 import Shell from "./Shell";
+import { BrandLoader } from "./ui";
 
 export default function AppFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -12,24 +20,26 @@ export default function AppFrame({ children }: { children: ReactNode }) {
   const isLoginPage = pathname === "/login";
   const [isNavigating, setIsNavigating] = useState(false);
 
-  const role = (admin?.role || "").trim().toLowerCase();
-  const isModerator = role === "moderator";
-
-  // Allowed paths for moderators: only Overview, Attendees, Scan Records
-  const isAllowedForModerator =
-    pathname === "/" ||
-    pathname === "/attendees" ||
-    pathname.startsWith("/attendees/") ||
-    pathname === "/scans" ||
-    pathname.startsWith("/scans/");
-
-  const isModeratorBlocked = isAuthenticated && isModerator && !isAllowedForModerator;
+  const isLegacyRoleAlias = pathname === "/moderators" || pathname === "/roles";
+  const allowedSections = getAllowedNavSections(admin);
+  const defaultRoute = getDefaultAllowedRoute(admin);
+  const currentSection = getNavSectionForPath(pathname);
+  const isRoutePermitted =
+    !isAuthenticated || isLoginPage || canAccessRoute(admin, pathname);
+  const shouldRedirectRootToDefault =
+    isAuthenticated &&
+    pathname === "/" &&
+    !isRoutePermitted &&
+    allowedSections.length > 0 &&
+    defaultRoute !== "/";
 
   useEffect(() => {
     setIsNavigating(false);
   }, [pathname]);
 
   useEffect(() => {
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
     const handleLinkClick = (event: Event) => {
       const mouseEvent = event as globalThis.MouseEvent;
       if (
@@ -47,9 +57,14 @@ export default function AppFrame({ children }: { children: ReactNode }) {
       const url = new URL(link.href, window.location.href);
       if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
       setIsNavigating(true);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      fallbackTimer = setTimeout(() => setIsNavigating(false), 6000);
     };
     document.addEventListener("click", handleLinkClick, true);
-    return () => document.removeEventListener("click", handleLinkClick, true);
+    return () => {
+      document.removeEventListener("click", handleLinkClick, true);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+    };
   }, []);
 
   // Strict route guards
@@ -59,45 +74,90 @@ export default function AppFrame({ children }: { children: ReactNode }) {
     if (!isLoginPage && !isAuthenticated) {
       router.replace("/login");
     } else if (isLoginPage && isAuthenticated) {
-      router.replace("/");
-    } else if (isModeratorBlocked) {
-      router.replace("/");
-    } else if (isAuthenticated && pathname === "/moderators") {
+      router.replace(defaultRoute);
+    } else if (isAuthenticated && isLegacyRoleAlias) {
       router.replace("/account-roles");
+    } else if (shouldRedirectRootToDefault) {
+      router.replace(defaultRoute);
     }
-  }, [authReady, isAuthenticated, isLoginPage, isModeratorBlocked, pathname, router]);
+  }, [
+    authReady,
+    defaultRoute,
+    isAuthenticated,
+    isLegacyRoleAlias,
+    isLoginPage,
+    router,
+    shouldRedirectRootToDefault,
+  ]);
 
   if (
     !authReady ||
     (!isLoginPage && !isAuthenticated) ||
     (isLoginPage && isAuthenticated) ||
-    isModeratorBlocked
+    (isAuthenticated && isLegacyRoleAlias) ||
+    shouldRedirectRootToDefault
   ) {
     return <LoadingScreen />;
   }
 
+  if (isLoginPage) {
+    return (
+      <>
+        {isNavigating && <TopProgressBar />}
+        {children}
+      </>
+    );
+  }
+
+  if (!isRoutePermitted) {
+    return (
+      <>
+        {isNavigating && <TopProgressBar />}
+        <Shell>
+          {allowedSections.length === 0 ? (
+            <AccessDenied
+              title="No Sections Accessible"
+              message="Your account currently has no section permissions assigned. Contact your administrator."
+              showFallbackAction={false}
+            />
+          ) : (
+            <AccessDenied sectionName={currentSection?.label} />
+          )}
+        </Shell>
+      </>
+    );
+  }
+
   return (
     <>
-      {isLoginPage ? children : <Shell>{children}</Shell>}
-      {isNavigating && <LoadingScreen overlay />}
+      {isNavigating && <TopProgressBar />}
+      <Shell>{children}</Shell>
     </>
   );
 }
 
-function LoadingScreen({ overlay = false }: { overlay?: boolean }) {
+function TopProgressBar() {
+  return (
+    <div
+      className="pointer-events-none fixed inset-x-0 top-0 z-[90] h-[3px] overflow-hidden bg-white/[0.04]"
+      role="status"
+      aria-live="polite"
+      aria-label="Navigating"
+    >
+      <div className="h-full w-1/3 rounded-full bg-gradient-to-r from-[#84e66c] via-[#b7fb9f] to-[#4ade80] shadow-[0_0_16px_rgba(158,245,135,0.75)] animate-tmi-progress" />
+    </div>
+  );
+}
+
+function LoadingScreen() {
   return (
     <main
-      className={`${
-        overlay ? "fixed inset-0 z-[70] bg-slate-50/75 backdrop-blur-[1px]" : "min-h-screen bg-slate-50"
-      } flex items-center justify-center`}
+      className="flex min-h-screen items-center justify-center bg-[#060b08] p-4"
       role="status"
       aria-live="polite"
       aria-label="Loading page"
     >
-      <div className="flex flex-col items-center gap-3 text-sm text-slate-500">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-indigo-600" aria-hidden="true" />
-        <span className="font-medium">Loading....</span>
-      </div>
+      <BrandLoader label="Loading..." />
     </main>
   );
 }

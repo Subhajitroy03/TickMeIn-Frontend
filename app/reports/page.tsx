@@ -1,21 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
   Download,
-  Filter,
-  Loader2,
   RefreshCw,
-  Search,
-  SlidersHorizontal,
   XCircle,
 } from "lucide-react";
+import AccessDenied from "@/components/AccessDenied";
 import { useApp } from "@/components/AppProvider";
 import { Badge, Pagination, Stat, Table } from "@/components/ui";
 import { fmtTime } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
 import * as api from "@/lib/api";
 import type {
   CheckInEntryItem,
@@ -28,9 +25,7 @@ import type {
 
 const CATS = [
   "Overview",
-  "Day 1 Entries",
-  "Day 2 Entries",
-  "Consolidated Entries",
+  "Check-in Entries",
   "Attendee Summary",
   "Counter Summary",
   "Operator Summary",
@@ -40,25 +35,14 @@ const CATS = [
 type Cat = (typeof CATS)[number];
 
 export default function ReportsPage() {
-  const router = useRouter();
-  const { toast, counters, admin } = useApp();
-
-  const isModerator = admin?.role?.toLowerCase() === "moderator";
-
-  useEffect(() => {
-    if (isModerator) {
-      router.replace("/");
-    }
-  }, [isModerator, router]);
-
-  if (isModerator) {
-    return null;
-  }
+  const { toast, counters, events, admin } = useApp();
+  const canView = hasPermission(admin, "reports:view");
+  const eventNameById = new Map(events.map((ev) => [ev.id, ev.eventName]));
 
   const [cat, setCat] = useState<Cat>("Overview");
 
   // Filters
-  const [day, setDay] = useState<string>("all");
+  const [eventId, setEventId] = useState<string>("all");
   const [counterId, setCounterId] = useState<string>("all");
   const [operator, setOperator] = useState<string>("");
   const [orderId, setOrderId] = useState<string>("");
@@ -96,34 +80,26 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState<boolean>(false);
   const [exporting, setExporting] = useState<"csv" | "xlsx" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [forbiddenError, setForbiddenError] = useState<string | null>(null);
 
-  // Determine effective day for current tab
-  const forcedDay =
-    cat === "Day 1 Entries"
-      ? "DAY_1"
-      : cat === "Day 2 Entries"
-      ? "DAY_2"
-      : null;
-  const effectiveDay = forcedDay ?? (day === "all" ? undefined : day);
+  const effectiveEventId = eventId === "all" ? undefined : eventId;
 
   // Fetch report data based on active category
   const loadReport = useCallback(async () => {
+    if (!canView) return;
     setLoading(true);
     setError(null);
+    setForbiddenError(null);
 
     try {
       if (cat === "Overview") {
-        const data = await api.getReportSummary(effectiveDay);
+        const data = await api.getReportSummary(effectiveEventId);
         setSummaryData(data);
-      } else if (
-        cat === "Day 1 Entries" ||
-        cat === "Day 2 Entries" ||
-        cat === "Consolidated Entries"
-      ) {
+      } else if (cat === "Check-in Entries") {
         const res = await api.listCheckInEntries({
           page,
           pageSize,
-          eventDay: effectiveDay,
+          eventId: effectiveEventId,
           counterId: counterId === "all" ? undefined : counterId,
           operator: operator.trim() || undefined,
           orderId: orderId.trim() || undefined,
@@ -141,7 +117,7 @@ export default function ReportsPage() {
         const res = await api.listConsolidatedAttendees({
           page,
           pageSize,
-          eventDay: effectiveDay,
+          eventId: effectiveEventId,
           orderId: orderId.trim() || undefined,
           from: from.trim() || undefined,
           to: to.trim() || undefined,
@@ -155,14 +131,14 @@ export default function ReportsPage() {
         });
       } else if (cat === "Counter Summary") {
         const items = await api.listCounterReports({
-          eventDay: effectiveDay,
+          eventId: effectiveEventId,
           from: from.trim() || undefined,
           to: to.trim() || undefined,
         });
         setCounterReports(items);
       } else if (cat === "Operator Summary") {
         const items = await api.listOperatorReports({
-          eventDay: effectiveDay,
+          eventId: effectiveEventId,
           from: from.trim() || undefined,
           to: to.trim() || undefined,
         });
@@ -173,7 +149,7 @@ export default function ReportsPage() {
           pageSize,
           result: "REJECTED",
           status: status === "all" ? undefined : status,
-          eventDay: effectiveDay,
+          eventId: effectiveEventId,
           counterId: counterId === "all" ? undefined : counterId,
           operator: operator.trim() || undefined,
           orderId: orderId.trim() || undefined,
@@ -189,14 +165,18 @@ export default function ReportsPage() {
         });
       }
     } catch (err: unknown) {
+      if (err instanceof api.ApiError && err.status === 403) {
+        setForbiddenError(err.message);
+      }
       const msg = err instanceof Error ? err.message : "Failed to load report data";
       setError(msg);
     } finally {
       setLoading(false);
     }
   }, [
+    canView,
     cat,
-    effectiveDay,
+    effectiveEventId,
     counterId,
     operator,
     orderId,
@@ -210,8 +190,19 @@ export default function ReportsPage() {
   ]);
 
   useEffect(() => {
-    loadReport();
-  }, [loadReport]);
+    if (canView) {
+      loadReport();
+    }
+  }, [canView, loadReport]);
+
+  if (!canView || forbiddenError) {
+    return (
+      <AccessDenied
+        sectionName="Reports"
+        message={forbiddenError || undefined}
+      />
+    );
+  }
 
   const handleTabChange = (nextCat: Cat) => {
     setCat(nextCat);
@@ -224,14 +215,10 @@ export default function ReportsPage() {
   const handleExport = async (format: "csv" | "xlsx") => {
     setExporting(format);
     try {
-      if (
-        cat === "Day 1 Entries" ||
-        cat === "Day 2 Entries" ||
-        cat === "Consolidated Entries"
-      ) {
+      if (cat === "Check-in Entries") {
         await api.downloadCheckInEntriesExport(
           {
-            eventDay: effectiveDay,
+            eventId: effectiveEventId,
             counterId: counterId === "all" ? undefined : counterId,
             operator: operator.trim() || undefined,
             orderId: orderId.trim() || undefined,
@@ -245,7 +232,7 @@ export default function ReportsPage() {
       } else if (cat === "Attendee Summary") {
         await api.downloadConsolidatedExport(
           {
-            eventDay: effectiveDay,
+            eventId: effectiveEventId,
             orderId: orderId.trim() || undefined,
             from: from.trim() || undefined,
             to: to.trim() || undefined,
@@ -257,7 +244,7 @@ export default function ReportsPage() {
       } else if (cat === "Counter Summary") {
         await api.downloadCounterReportsExport(
           {
-            eventDay: effectiveDay,
+            eventId: effectiveEventId,
             from: from.trim() || undefined,
             to: to.trim() || undefined,
           },
@@ -266,7 +253,7 @@ export default function ReportsPage() {
       } else if (cat === "Operator Summary") {
         await api.downloadOperatorReportsExport(
           {
-            eventDay: effectiveDay,
+            eventId: effectiveEventId,
             from: from.trim() || undefined,
             to: to.trim() || undefined,
           },
@@ -277,7 +264,7 @@ export default function ReportsPage() {
           {
             result: "REJECTED",
             status: status === "all" ? undefined : status,
-            eventDay: effectiveDay,
+            eventId: effectiveEventId,
             counterId: counterId === "all" ? undefined : counterId,
             operator: operator.trim() || undefined,
             orderId: orderId.trim() || undefined,
@@ -289,9 +276,9 @@ export default function ReportsPage() {
           format
         );
       } else if (cat === "Overview") {
-        // Fallback for Overview: export consolidated entries
+        // Fallback for Overview: export check-in entries
         await api.downloadCheckInEntriesExport(
-          { eventDay: effectiveDay },
+          { eventId: effectiveEventId },
           format
         );
       }
@@ -310,7 +297,7 @@ export default function ReportsPage() {
       <div
         role="tablist"
         aria-label="Report category"
-        className="flex flex-wrap gap-2 border-b border-slate-200 pb-3"
+        className="flex flex-wrap gap-2 border-b border-white/[0.08] pb-3"
       >
         {CATS.map((c) => (
           <button
@@ -318,10 +305,10 @@ export default function ReportsPage() {
             role="tab"
             aria-selected={c === cat}
             onClick={() => handleTabChange(c)}
-            className={`btn py-2 px-3 text-xs font-medium transition ${
+            className={`btn py-2 px-3.5 text-xs font-medium transition-all ${
               c === cat
-                ? "!border-indigo-600 !bg-indigo-50 !text-indigo-700 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
+                ? "btn-primary"
+                : "text-zinc-400 hover:text-white"
             }`}
           >
             {c}
@@ -331,12 +318,12 @@ export default function ReportsPage() {
 
       {/* Error state */}
       {error && (
-        <div className="flex items-center gap-2.5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          <AlertCircle className="h-5 w-5 shrink-0 text-red-600" />
+        <div className="flex items-center gap-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 p-4 text-sm text-rose-200 backdrop-blur-md">
+          <AlertCircle className="h-5 w-5 shrink-0 text-rose-400" />
           <span>{error}</span>
           <button
             onClick={() => loadReport()}
-            className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-red-700 underline"
+            className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-rose-300 underline hover:text-rose-200"
           >
             <RefreshCw className="h-3 w-3" /> Retry
           </button>
@@ -348,24 +335,28 @@ export default function ReportsPage() {
       {/* ---------------------------------------------------- */}
       {cat === "Overview" && (
         <div className="space-y-6">
-          {/* Day Filter Toolbar */}
+          {/* Event Filter Toolbar */}
           <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
             <div className="flex items-center gap-3">
-              <label className="text-xs font-semibold text-slate-600" htmlFor="ov-day">
-                Filter Event Day:
+              <label className="text-xs font-semibold text-zinc-300" htmlFor="ov-event">
+                Filter Event:
               </label>
               <select
-                id="ov-day"
+                id="ov-event"
                 className="input !w-auto text-xs"
-                value={day}
+                value={eventId}
                 onChange={(e) => {
-                  setDay(e.target.value);
+                  setEventId(e.target.value);
                   setPage(1);
                 }}
               >
-                <option value="all">All Event Days (Day 1 + Day 2)</option>
-                <option value="DAY_1">Day 1 Only</option>
-                <option value="DAY_2">Day 2 Only</option>
+                <option value="all">All Events</option>
+                {events.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.eventName}
+                    {ev.status === "ACTIVE" ? " (Active)" : ""}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -403,21 +394,14 @@ export default function ReportsPage() {
             <Stat
               label="Registered Attendees"
               value={summaryData?.attendees?.totalRegistered ?? "—"}
-              hint="Total loaded in registry"
             />
             <Stat
               label="Accepted Check-ins"
               value={summaryData?.entries?.total ?? "—"}
-              hint={
-                summaryData
-                  ? `Day 1: ${summaryData.entries.day1} · Day 2: ${summaryData.entries.day2}`
-                  : undefined
-              }
             />
             <Stat
               label="Unique Attendees"
               value={summaryData?.entries?.uniqueAttendees ?? "—"}
-              hint="Distinct attendee orders admitted"
             />
             <Stat
               label="Scan Attempts"
@@ -434,19 +418,16 @@ export default function ReportsPage() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* Rejection Breakdown */}
             <div className="card p-5">
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h3 className="text-sm font-semibold text-white">
                 Scan Attempt Distribution
               </h3>
-              <p className="mt-1 text-xs text-slate-500">
-                Breakdown of accepted vs. rejected reasons
-              </p>
-              <div className="mt-4 space-y-2">
-                <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+              <div className="mt-4 space-y-2.5">
+                <div className="flex items-center justify-between rounded-xl border border-emerald-400/25 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-medium text-[#b5f9a3]">
                   <span className="flex items-center gap-1.5">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    ACCEPTED (Successful Entries)
+                    <CheckCircle2 className="h-4 w-4 text-[#9ef587]" />
+                    ACCEPTED
                   </span>
-                  <span className="font-bold">{summaryData?.attempts?.accepted ?? 0}</span>
+                  <span className="font-bold tabular-nums">{summaryData?.attempts?.accepted ?? 0}</span>
                 </div>
 
                 {summaryData?.attempts?.byStatus &&
@@ -455,56 +436,46 @@ export default function ReportsPage() {
                     .map(([statusKey, count]) => (
                       <div
                         key={statusKey}
-                        className="flex items-center justify-between rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-800"
+                        className="flex items-center justify-between rounded-xl border border-rose-400/25 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-200"
                       >
                         <span className="flex items-center gap-1.5">
-                          <XCircle className="h-4 w-4 text-red-600" />
+                          <XCircle className="h-4 w-4 text-rose-400" />
                           {statusKey}
                         </span>
-                        <span className="font-bold">{count}</span>
+                        <span className="font-bold tabular-nums">{count}</span>
                       </div>
                     ))}
-
-                {(!summaryData?.attempts?.byStatus ||
-                  Object.keys(summaryData.attempts.byStatus).length === 0) && (
-                  <p className="text-center text-xs text-slate-400 py-4">
-                    No scan attempt records available yet.
-                  </p>
-                )}
               </div>
             </div>
 
             {/* Counters Overview */}
             <div className="card p-5">
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h3 className="text-sm font-semibold text-white">
                 Scanning Devices Status
               </h3>
-              <p className="mt-1 text-xs text-slate-500">
-                Operational status of active and provisioned counters
-              </p>
 
               <div className="mt-4 grid grid-cols-2 gap-3">
-                <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
-                  <div className="text-xs text-slate-500">Total Configured</div>
-                  <div className="text-xl font-bold text-slate-900">
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5">
+                  <div className="text-xs font-medium text-zinc-400">Total</div>
+                  <div className="mt-1 text-2xl font-bold text-white tabular-nums">
                     {summaryData?.counters?.total ?? 0}
                   </div>
                 </div>
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3">
-                  <div className="text-xs text-emerald-700 font-medium">Currently Active</div>
-                  <div className="text-xl font-bold text-emerald-700">
+                <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 p-3.5">
+                  <div className="text-xs font-medium text-[#9ef587]">Active</div>
+                  <div className="mt-1 text-2xl font-bold text-[#9ef587] tabular-nums">
                     {summaryData?.counters?.active ?? 0}
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
-                  <div className="text-xs text-slate-500">Administratively Enabled</div>
-                  <div className="text-xl font-bold text-slate-900">
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5">
+                  <div className="text-xs font-medium text-zinc-400">Enabled</div>
+                  <div className="mt-1 text-2xl font-bold text-white tabular-nums">
                     {summaryData?.counters?.enabled ?? 0}
                   </div>
                 </div>
-                <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-3">
-                  <div className="text-xs text-amber-700 font-medium">Disabled / Inactive</div>
-                  <div className="text-xl font-bold text-amber-700">
+                <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 p-3.5">
+                  <div className="text-xs font-medium text-amber-300">Disabled</div>
+                  <div className="mt-1 text-2xl font-bold text-amber-300 tabular-nums">
                     {summaryData?.counters?.disabled ?? 0}
                   </div>
                 </div>
@@ -515,15 +486,17 @@ export default function ReportsPage() {
           {/* Counter-wise summary breakdown table */}
           {summaryData?.counterWise && summaryData.counterWise.length > 0 && (
             <div className="card overflow-hidden">
-              <div className="border-b border-slate-200 px-4 py-3">
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Counter Activity Overview
-                </h3>
-              </div>
               <Table
                 loading={loading}
                 rows={summaryData.counterWise}
                 rowKey={(r) => r.id}
+                collapsibleToolbar
+                showExport={false}
+                headerTitle={
+                  <h3 className="text-sm font-semibold text-white">
+                    Counter Activity Overview
+                  </h3>
+                }
                 className="min-w-[900px]"
                 empty="No counter activity found."
                 cols={[
@@ -531,14 +504,14 @@ export default function ReportsPage() {
                     header: "Counter ID",
                     cell: (r) => (
                       <div>
-                        <span className="font-semibold text-slate-900">{r.counterId}</span>
-                        <div className="text-xs font-mono text-slate-400">{r.deviceId}</div>
+                        <span className="font-semibold text-zinc-100">{r.counterId}</span>
+                        <div className="text-xs font-mono text-zinc-400">{r.deviceId}</div>
                       </div>
                     ),
                   },
                   {
                     header: "Operator",
-                    cell: (r) => <span className="text-xs text-slate-700">{r.operator}</span>,
+                    cell: (r) => <span className="text-xs text-zinc-300">{r.operator}</span>,
                   },
                   {
                     header: "Status",
@@ -552,25 +525,17 @@ export default function ReportsPage() {
                   {
                     header: "Accepted Entries",
                     cell: (r) => (
-                      <span className="font-semibold text-emerald-700">{r.entries}</span>
-                    ),
-                  },
-                  {
-                    header: "Day 1 / Day 2",
-                    cell: (r) => (
-                      <span className="text-xs text-slate-600">
-                        {r.day1Entries} / {r.day2Entries}
-                      </span>
+                      <span className="font-semibold text-[#9ef587] tabular-nums">{r.entries}</span>
                     ),
                   },
                   {
                     header: "Unique Attendees",
-                    cell: (r) => <span className="text-xs text-slate-600">{r.uniqueAttendees}</span>,
+                    cell: (r) => <span className="text-xs text-zinc-300 tabular-nums">{r.uniqueAttendees}</span>,
                   },
                   {
                     header: "Rejected",
                     cell: (r) => (
-                      <span className="text-xs text-red-600 font-medium">
+                      <span className="text-xs text-rose-400 font-medium tabular-nums">
                         {r.rejectedAttempts}
                       </span>
                     ),
@@ -578,7 +543,7 @@ export default function ReportsPage() {
                   {
                     header: "Last Entry",
                     cell: (r) => (
-                      <span className="text-xs text-slate-500">
+                      <span className="text-xs text-zinc-400">
                         {fmtTime(r.lastEntryAt ?? null)}
                       </span>
                     ),
@@ -591,34 +556,34 @@ export default function ReportsPage() {
       )}
 
       {/* ---------------------------------------------------- */}
-      {/* TABS 2, 3, 4: CHECK-IN ENTRIES (Day 1, Day 2, All)   */}
+      {/* TAB 2: CHECK-IN ENTRIES                              */}
       {/* ---------------------------------------------------- */}
-      {(cat === "Day 1 Entries" ||
-        cat === "Day 2 Entries" ||
-        cat === "Consolidated Entries") && (
+      {cat === "Check-in Entries" && (
         <div className="card overflow-hidden">
           {/* Filters Bar */}
-          <div className="flex flex-wrap items-end gap-3 p-4 border-b border-slate-200">
-            {cat === "Consolidated Entries" && (
-              <div>
-                <label className="label" htmlFor="f-day">
-                  Event Day
-                </label>
-                <select
-                  id="f-day"
-                  className="input !w-auto"
-                  value={day}
-                  onChange={(e) => {
-                    setDay(e.target.value);
-                    setPage(1);
-                  }}
-                >
-                  <option value="all">All Days</option>
-                  <option value="DAY_1">Day 1</option>
-                  <option value="DAY_2">Day 2</option>
-                </select>
-              </div>
-            )}
+          <div className="flex flex-wrap items-end gap-3 p-4 border-b border-white/[0.07]">
+            <div>
+              <label className="label" htmlFor="f-event">
+                Event
+              </label>
+              <select
+                id="f-event"
+                className="input !w-auto"
+                value={eventId}
+                onChange={(e) => {
+                  setEventId(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="all">All Events</option>
+                {events.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.eventName}
+                    {ev.status === "ACTIVE" ? " (Active)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <div>
               <label className="label" htmlFor="f-ctr">
@@ -738,16 +703,20 @@ export default function ReportsPage() {
 
           {/* Entries Table */}
           <Table
+            key={cat}
             loading={loading}
             rows={entriesData.items}
             rowKey={(r) => r.entryId}
+            showSearch={false}
+            showExport={false}
+            showCount={false}
             className="min-w-[1150px]"
             empty="No check-in entries found for the selected filters."
             cols={[
               {
                 header: "Scanned Time",
                 cell: (r) => (
-                  <span className="font-mono text-xs text-slate-600 whitespace-nowrap">
+                  <span className="font-mono text-xs text-zinc-400 whitespace-nowrap">
                     {fmtTime(r.scannedAt)}
                   </span>
                 ),
@@ -755,7 +724,7 @@ export default function ReportsPage() {
               {
                 header: "Order ID",
                 cell: (r) => (
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-800 whitespace-nowrap">
+                  <code className="rounded-lg border border-white/[0.08] bg-white/[0.06] px-2 py-0.5 font-mono text-xs font-semibold text-zinc-100 whitespace-nowrap">
                     {r.orderId}
                   </code>
                 ),
@@ -764,9 +733,9 @@ export default function ReportsPage() {
                 header: "Attendee Name",
                 cell: (r) => (
                   <div>
-                    <div className="font-semibold text-slate-900 text-xs">{r.attendeeName}</div>
+                    <div className="font-semibold text-zinc-100 text-xs">{r.attendeeName}</div>
                     {r.company && (
-                      <div className="text-xs text-slate-500">{r.company}</div>
+                      <div className="text-xs text-zinc-400">{r.company}</div>
                     )}
                   </div>
                 ),
@@ -776,20 +745,22 @@ export default function ReportsPage() {
                 cell: (r) => (
                   <div className="text-xs">
                     {r.contactNo ? (
-                      <div className="font-medium text-slate-800">{r.contactNo}</div>
+                      <div className="font-medium text-zinc-200">{r.contactNo}</div>
                     ) : null}
                     {r.email ? (
-                      <div className="text-slate-500 font-mono text-[11px]">{r.email}</div>
+                      <div className="text-zinc-400 font-mono text-[11px]">{r.email}</div>
                     ) : null}
-                    {!r.contactNo && !r.email ? <span className="text-slate-400">—</span> : null}
+                    {!r.contactNo && !r.email ? <span className="text-zinc-500">—</span> : null}
                   </div>
                 ),
               },
               {
-                header: "Event Day",
+                header: "Event",
                 cell: (r) => (
-                  <span className="text-xs text-slate-600 font-medium">
-                    {r.eventDay === "DAY_1" ? "Day 1" : r.eventDay === "DAY_2" ? "Day 2" : r.eventDay || "—"}
+                  <span className="text-xs text-zinc-300 font-medium">
+                    {r.eventName ||
+                      (r.eventId ? eventNameById.get(r.eventId) : undefined) ||
+                      "—"}
                   </span>
                 ),
               },
@@ -799,21 +770,21 @@ export default function ReportsPage() {
                   r.registrationType ? (
                     <Badge value={r.registrationType} />
                   ) : (
-                    <span className="text-xs text-slate-400">—</span>
+                    <span className="text-xs text-zinc-500">—</span>
                   ),
               },
               {
                 header: "Counter",
                 cell: (r) => (
                   <div>
-                    <div className="font-medium text-xs text-slate-800">{r.counterId}</div>
-                    <div className="text-xs font-mono text-slate-400">{r.deviceId}</div>
+                    <div className="font-medium text-xs text-zinc-100">{r.counterId}</div>
+                    <div className="text-xs font-mono text-zinc-400">{r.deviceId}</div>
                   </div>
                 ),
               },
               {
                 header: "Operator",
-                cell: (r) => <span className="text-xs text-slate-700">{r.operator}</span>,
+                cell: (r) => <span className="text-xs text-zinc-300">{r.operator}</span>,
               },
               {
                 header: "Status",
@@ -822,10 +793,10 @@ export default function ReportsPage() {
                   const isAccepted = statusVal.toUpperCase() === "ACCEPTED";
                   return (
                     <span
-                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold ring-1 ring-inset whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-semibold ring-1 ring-inset whitespace-nowrap ${
                         isAccepted
-                          ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
-                          : "bg-red-50 text-red-700 ring-red-200"
+                          ? "bg-emerald-500/15 text-[#9ef587] ring-emerald-400/25"
+                          : "bg-rose-500/15 text-rose-300 ring-rose-400/25"
                       }`}
                     >
                       {isAccepted ? (
@@ -861,23 +832,27 @@ export default function ReportsPage() {
       {cat === "Attendee Summary" && (
         <div className="card overflow-hidden">
           {/* Filters Bar */}
-          <div className="flex flex-wrap items-end gap-3 p-4 border-b border-slate-200">
+          <div className="flex flex-wrap items-end gap-3 p-4 border-b border-white/[0.07]">
             <div>
-              <label className="label" htmlFor="att-day">
-                Event Day
+              <label className="label" htmlFor="att-event">
+                Event
               </label>
               <select
-                id="att-day"
+                id="att-event"
                 className="input !w-auto"
-                value={day}
+                value={eventId}
                 onChange={(e) => {
-                  setDay(e.target.value);
+                  setEventId(e.target.value);
                   setPage(1);
                 }}
               >
-                <option value="all">All Days</option>
-                <option value="DAY_1">Day 1</option>
-                <option value="DAY_2">Day 2</option>
+                <option value="all">All Events</option>
+                {events.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.eventName}
+                    {ev.status === "ACTIVE" ? " (Active)" : ""}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -969,13 +944,16 @@ export default function ReportsPage() {
             loading={loading}
             rows={consolidatedData.items}
             rowKey={(r) => r.orderId}
+            showSearch={false}
+            showExport={false}
+            showCount={false}
             className="min-w-[1100px]"
             empty="No consolidated attendee records found."
             cols={[
               {
                 header: "Order ID",
                 cell: (r) => (
-                  <span className="font-mono text-xs font-semibold text-slate-900">
+                  <span className="font-mono text-xs font-semibold text-zinc-100">
                     {r.orderId}
                   </span>
                 ),
@@ -984,9 +962,9 @@ export default function ReportsPage() {
                 header: "Attendee Name",
                 cell: (r) => (
                   <div>
-                    <span className="font-semibold text-slate-800">{r.name}</span>
+                    <span className="font-semibold text-zinc-100">{r.name}</span>
                     {r.company && (
-                      <div className="text-xs text-slate-400">{r.company}</div>
+                      <div className="text-xs text-zinc-400">{r.company}</div>
                     )}
                   </div>
                 ),
@@ -994,9 +972,9 @@ export default function ReportsPage() {
               {
                 header: "Contact",
                 cell: (r) => (
-                  <div className="text-xs text-slate-600">
+                  <div className="text-xs text-zinc-300">
                     {r.contactNo && <div>{r.contactNo}</div>}
-                    {r.email && <div className="text-slate-400 font-mono">{r.email}</div>}
+                    {r.email && <div className="text-zinc-400 font-mono">{r.email}</div>}
                     {!r.contactNo && !r.email && "—"}
                   </div>
                 ),
@@ -1011,33 +989,9 @@ export default function ReportsPage() {
                 ),
               },
               {
-                header: "Day 1",
-                cell: (r) => (
-                  <span
-                    className={`text-xs font-semibold ${
-                      r.day1Entries > 0 ? "text-emerald-700" : "text-slate-400"
-                    }`}
-                  >
-                    {r.day1Entries}
-                  </span>
-                ),
-              },
-              {
-                header: "Day 2",
-                cell: (r) => (
-                  <span
-                    className={`text-xs font-semibold ${
-                      r.day2Entries > 0 ? "text-emerald-700" : "text-slate-400"
-                    }`}
-                  >
-                    {r.day2Entries}
-                  </span>
-                ),
-              },
-              {
                 header: "Total Entries",
                 cell: (r) => (
-                  <span className="text-xs font-bold text-indigo-700">
+                  <span className="text-xs font-bold text-[#9ef587] tabular-nums">
                     {r.totalEntries}
                   </span>
                 ),
@@ -1045,7 +999,7 @@ export default function ReportsPage() {
               {
                 header: "First Entry",
                 cell: (r) => (
-                  <span className="text-xs font-mono text-slate-500">
+                  <span className="text-xs font-mono text-zinc-400">
                     {fmtTime(r.firstEntryAt ?? null)}
                   </span>
                 ),
@@ -1053,7 +1007,7 @@ export default function ReportsPage() {
               {
                 header: "Last Entry",
                 cell: (r) => (
-                  <span className="text-xs font-mono text-slate-500">
+                  <span className="text-xs font-mono text-zinc-400">
                     {fmtTime(r.lastEntryAt ?? null)}
                   </span>
                 ),
@@ -1081,20 +1035,24 @@ export default function ReportsPage() {
       {cat === "Counter Summary" && (
         <div className="card overflow-hidden">
           {/* Filters Bar */}
-          <div className="flex flex-wrap items-end gap-3 p-4 border-b border-slate-200">
+          <div className="flex flex-wrap items-end gap-3 p-4 border-b border-white/[0.07]">
             <div>
-              <label className="label" htmlFor="ctr-day">
-                Event Day
+              <label className="label" htmlFor="ctr-event">
+                Event
               </label>
               <select
-                id="ctr-day"
+                id="ctr-event"
                 className="input !w-auto"
-                value={day}
-                onChange={(e) => setDay(e.target.value)}
+                value={eventId}
+                onChange={(e) => setEventId(e.target.value)}
               >
-                <option value="all">All Days</option>
-                <option value="DAY_1">Day 1</option>
-                <option value="DAY_2">Day 2</option>
+                <option value="all">All Events</option>
+                {events.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.eventName}
+                    {ev.status === "ACTIVE" ? " (Active)" : ""}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -1157,6 +1115,8 @@ export default function ReportsPage() {
             loading={loading}
             rows={counterReports}
             rowKey={(r) => r.id || r.counterId}
+            showSearch={false}
+            showExport={false}
             className="min-w-[950px]"
             empty="No counter statistics found."
             cols={[
@@ -1164,14 +1124,14 @@ export default function ReportsPage() {
                 header: "Counter ID",
                 cell: (r) => (
                   <div>
-                    <span className="font-semibold text-slate-900">{r.counterId}</span>
-                    <div className="text-xs font-mono text-slate-400">{r.deviceId}</div>
+                    <span className="font-semibold text-zinc-100">{r.counterId}</span>
+                    <div className="text-xs font-mono text-zinc-400">{r.deviceId}</div>
                   </div>
                 ),
               },
               {
                 header: "Operator",
-                cell: (r) => <span className="text-xs text-slate-700">{r.operator}</span>,
+                cell: (r) => <span className="text-xs text-zinc-300">{r.operator}</span>,
               },
               {
                 header: "Permission",
@@ -1186,27 +1146,19 @@ export default function ReportsPage() {
               {
                 header: "Total Entries",
                 cell: (r) => (
-                  <span className="font-semibold text-emerald-700">{r.entries}</span>
-                ),
-              },
-              {
-                header: "Day 1 / Day 2",
-                cell: (r) => (
-                  <span className="text-xs text-slate-600">
-                    {r.day1Entries} / {r.day2Entries}
-                  </span>
+                  <span className="font-semibold text-[#9ef587] tabular-nums">{r.entries}</span>
                 ),
               },
               {
                 header: "Unique Attendees",
                 cell: (r) => (
-                  <span className="text-xs text-slate-700">{r.uniqueAttendees}</span>
+                  <span className="text-xs text-zinc-300 tabular-nums">{r.uniqueAttendees}</span>
                 ),
               },
               {
                 header: "Rejected",
                 cell: (r) => (
-                  <span className="text-xs font-semibold text-red-600">
+                  <span className="text-xs font-semibold text-rose-400 tabular-nums">
                     {r.rejectedAttempts}
                   </span>
                 ),
@@ -1214,7 +1166,7 @@ export default function ReportsPage() {
               {
                 header: "Last Entry",
                 cell: (r) => (
-                  <span className="text-xs text-slate-500">
+                  <span className="text-xs text-zinc-400">
                     {fmtTime(r.lastEntryAt ?? null)}
                   </span>
                 ),
@@ -1230,20 +1182,24 @@ export default function ReportsPage() {
       {cat === "Operator Summary" && (
         <div className="card overflow-hidden">
           {/* Filters Bar */}
-          <div className="flex flex-wrap items-end gap-3 p-4 border-b border-slate-200">
+          <div className="flex flex-wrap items-end gap-3 p-4 border-b border-white/[0.07]">
             <div>
-              <label className="label" htmlFor="op-day">
-                Event Day
+              <label className="label" htmlFor="op-event">
+                Event
               </label>
               <select
-                id="op-day"
+                id="op-event"
                 className="input !w-auto"
-                value={day}
-                onChange={(e) => setDay(e.target.value)}
+                value={eventId}
+                onChange={(e) => setEventId(e.target.value)}
               >
-                <option value="all">All Days</option>
-                <option value="DAY_1">Day 1</option>
-                <option value="DAY_2">Day 2</option>
+                <option value="all">All Events</option>
+                {events.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.eventName}
+                    {ev.status === "ACTIVE" ? " (Active)" : ""}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -1306,45 +1262,39 @@ export default function ReportsPage() {
             loading={loading}
             rows={operatorReports}
             rowKey={(r) => r.operator}
+            showSearch={false}
+            showExport={false}
             className="min-w-[850px]"
             empty="No operator statistics found."
             cols={[
               {
                 header: "Operator Name",
                 cell: (r) => (
-                  <span className="font-semibold text-slate-900">{r.operator}</span>
+                  <span className="font-semibold text-zinc-100">{r.operator}</span>
                 ),
               },
               {
                 header: "Total Entries",
                 cell: (r) => (
-                  <span className="font-semibold text-emerald-700">{r.entries}</span>
-                ),
-              },
-              {
-                header: "Day 1 / Day 2",
-                cell: (r) => (
-                  <span className="text-xs text-slate-600">
-                    {r.day1Entries} / {r.day2Entries}
-                  </span>
+                  <span className="font-semibold text-[#9ef587] tabular-nums">{r.entries}</span>
                 ),
               },
               {
                 header: "Unique Attendees",
                 cell: (r) => (
-                  <span className="text-xs text-slate-700">{r.uniqueAttendees}</span>
+                  <span className="text-xs text-zinc-300 tabular-nums">{r.uniqueAttendees}</span>
                 ),
               },
               {
                 header: "Counters Used",
                 cell: (r) => (
-                  <span className="text-xs text-slate-600">{r.countersUsed}</span>
+                  <span className="text-xs text-zinc-400 tabular-nums">{r.countersUsed}</span>
                 ),
               },
               {
                 header: "First Entry",
                 cell: (r) => (
-                  <span className="text-xs text-slate-500 font-mono">
+                  <span className="text-xs text-zinc-400 font-mono">
                     {fmtTime(r.firstEntryAt ?? null)}
                   </span>
                 ),
@@ -1352,7 +1302,7 @@ export default function ReportsPage() {
               {
                 header: "Last Entry",
                 cell: (r) => (
-                  <span className="text-xs text-slate-500 font-mono">
+                  <span className="text-xs text-zinc-400 font-mono">
                     {fmtTime(r.lastEntryAt ?? null)}
                   </span>
                 ),
@@ -1368,7 +1318,7 @@ export default function ReportsPage() {
       {cat === "Rejected Attempts" && (
         <div className="card overflow-hidden">
           {/* Filters Bar */}
-          <div className="flex flex-wrap items-end gap-3 p-4 border-b border-slate-200">
+          <div className="flex flex-wrap items-end gap-3 p-4 border-b border-white/[0.07]">
             <div>
               <label className="label" htmlFor="rej-status">
                 Rejection Reason Code
@@ -1392,21 +1342,25 @@ export default function ReportsPage() {
             </div>
 
             <div>
-              <label className="label" htmlFor="rej-day">
-                Event Day
+              <label className="label" htmlFor="rej-event">
+                Event
               </label>
               <select
-                id="rej-day"
+                id="rej-event"
                 className="input !w-auto"
-                value={day}
+                value={eventId}
                 onChange={(e) => {
-                  setDay(e.target.value);
+                  setEventId(e.target.value);
                   setPage(1);
                 }}
               >
-                <option value="all">All Days</option>
-                <option value="DAY_1">Day 1</option>
-                <option value="DAY_2">Day 2</option>
+                <option value="all">All Events</option>
+                {events.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.eventName}
+                    {ev.status === "ACTIVE" ? " (Active)" : ""}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -1531,13 +1485,16 @@ export default function ReportsPage() {
             loading={loading}
             rows={rejectedAttemptsData.items}
             rowKey={(r) => r.attemptId}
+            showSearch={false}
+            showExport={false}
+            showCount={false}
             className="min-w-[950px]"
             empty="No rejected scan attempts found for the selected filters."
             cols={[
               {
                 header: "Attempt Time",
                 cell: (r) => (
-                  <span className="font-mono text-xs text-slate-600">
+                  <span className="font-mono text-xs text-zinc-400">
                     {fmtTime(r.attemptedAt)}
                   </span>
                 ),
@@ -1545,7 +1502,7 @@ export default function ReportsPage() {
               {
                 header: "Submitted Order ID",
                 cell: (r) => (
-                  <span className="font-mono text-xs font-semibold text-red-700">
+                  <span className="font-mono text-xs font-semibold text-rose-300">
                     {r.submittedOrderId}
                   </span>
                 ),
@@ -1553,7 +1510,7 @@ export default function ReportsPage() {
               {
                 header: "Attendee (if matched)",
                 cell: (r) => (
-                  <span className="text-xs text-slate-700">
+                  <span className="text-xs text-zinc-200">
                     {r.attendeeName || "—"}
                   </span>
                 ),
@@ -1564,7 +1521,7 @@ export default function ReportsPage() {
                   <div className="flex flex-col gap-0.5">
                     <Badge value={r.status || "REJECTED"} />
                     {r.rejectionReason && (
-                      <span className="text-xs text-red-600 font-medium">
+                      <span className="text-xs text-rose-300 font-medium">
                         {r.rejectionReason}
                       </span>
                     )}
@@ -1572,14 +1529,12 @@ export default function ReportsPage() {
                 ),
               },
               {
-                header: "Event Day",
+                header: "Event",
                 cell: (r) => (
-                  <span className="text-xs text-slate-600">
-                    {r.eventDay === "DAY_1"
-                      ? "Day 1"
-                      : r.eventDay === "DAY_2"
-                      ? "Day 2"
-                      : "—"}
+                  <span className="text-xs text-zinc-300">
+                    {r.eventName ||
+                      (r.eventId ? eventNameById.get(r.eventId) : undefined) ||
+                      "—"}
                   </span>
                 ),
               },
@@ -1587,14 +1542,14 @@ export default function ReportsPage() {
                 header: "Counter",
                 cell: (r) => (
                   <div>
-                    <span className="font-semibold text-xs text-slate-800">{r.counterId}</span>
-                    <div className="text-xs font-mono text-slate-400">{r.deviceId}</div>
+                    <span className="font-semibold text-xs text-zinc-100">{r.counterId}</span>
+                    <div className="text-xs font-mono text-zinc-400">{r.deviceId}</div>
                   </div>
                 ),
               },
               {
                 header: "Operator",
-                cell: (r) => <span className="text-xs text-slate-700">{r.operator}</span>,
+                cell: (r) => <span className="text-xs text-zinc-300">{r.operator}</span>,
               },
             ]}
           />

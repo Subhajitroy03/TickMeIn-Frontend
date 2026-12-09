@@ -27,24 +27,30 @@ import type {
 import {
   clearStoredAuth,
   getStoredAdmin,
+  getStoredRawAdmin,
   getStoredToken,
   onUnauthorized,
   setStoredAuth,
+  updateStoredAdmin,
 } from "@/lib/auth";
+import { hasPermission, hasRbacProfileShape, normalizeAdminProfile } from "@/lib/permissions";
 import * as api from "@/lib/api";
 
 type Kind = "success" | "error" | "info";
 
 interface Ctx {
-  // Event
+  // Events
+  events: ApiEvent[];
+  eventsLoading: boolean;
   event: ApiEvent | null;
   eventLoading: boolean;
   eventError: string | null;
-  eventNotFound: boolean;
+  eventForbidden: boolean;
   refreshEvent: () => Promise<ApiEvent | null>;
+  refreshEvents: () => Promise<ApiEvent[]>;
   createEvent: (payload: CreateEventInput) => Promise<ApiEvent>;
-  updateEvent: (payload: UpdateEventInput) => Promise<ApiEvent>;
-  setEventStatus: (status: EventStatus) => Promise<ApiEvent>;
+  updateEvent: (id: string, payload: UpdateEventInput) => Promise<ApiEvent>;
+  setEventStatus: (id: string, status: EventStatus) => Promise<ApiEvent>;
   settings: EventSettings;
 
   // Real Counters
@@ -53,6 +59,7 @@ interface Ctx {
   counterPagination: CounterPagination | null;
   countersLoading: boolean;
   countersError: string | null;
+  countersForbidden: boolean;
   fetchCounters: (params?: ListCountersParams) => Promise<ListCountersResponse | null>;
   createCounter: (payload: CreateCounterInput) => Promise<ApiCounter>;
   updateCounter: (id: string, payload: UpdateCounterInput) => Promise<ApiCounter>;
@@ -71,6 +78,7 @@ interface Ctx {
   isAuthenticated: boolean;
   authReady: boolean;
   login: (token: string, expiresAt: string, admin: AdminUser) => void;
+  refreshProfile: () => Promise<AdminUser | null>;
   logout: () => void;
 }
 
@@ -83,11 +91,13 @@ export const useApp = () => {
 };
 
 export default function AppProvider({ children }: { children: ReactNode }) {
-  // Event state
+  // Events state
+  const [events, setEvents] = useState<ApiEvent[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(false);
   const [event, setEvent] = useState<ApiEvent | null>(null);
   const [eventLoading, setEventLoading] = useState(false);
   const [eventError, setEventError] = useState<string | null>(null);
-  const [eventNotFound, setEventNotFound] = useState(false);
+  const [eventForbidden, setEventForbidden] = useState(false);
 
   // Counters state (real API)
   const [counters, setCounters] = useState<ApiCounter[]>([]);
@@ -108,6 +118,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   const [counterPagination, setCounterPagination] = useState<CounterPagination | null>(null);
   const [countersLoading, setCountersLoading] = useState(false);
   const [countersError, setCountersError] = useState<string | null>(null);
+  const [countersForbidden, setCountersForbidden] = useState(false);
 
   // Auth & UI state
   const [toasts, setToasts] = useState<{ id: number; msg: string; kind: Kind }[]>([]);
@@ -122,26 +133,44 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Event Handlers
+  const refreshEvents = useCallback(async (): Promise<ApiEvent[]> => {
+    setEventsLoading(true);
+    try {
+      const list = await api.listEvents();
+      setEvents(list);
+      return list;
+    } catch {
+      return [];
+    } finally {
+      setEventsLoading(false);
+    }
+  }, []);
+
   const refreshEvent = useCallback(async (): Promise<ApiEvent | null> => {
     setEventLoading(true);
+    setEventsLoading(true);
     setEventError(null);
+    setEventForbidden(false);
     try {
-      const data = await api.getEvent();
-      setEvent(data);
-      setEventNotFound(false);
-      return data;
+      const [activeEvent, list] = await Promise.all([
+        api.getActiveEvent(),
+        api.listEvents(),
+      ]);
+      setEvent(activeEvent);
+      setEvents(list);
+      return activeEvent;
     } catch (err: unknown) {
-      if (err instanceof api.ApiError && err.status === 404) {
+      if (err instanceof api.ApiError && err.status === 403) {
+        setEventForbidden(true);
         setEvent(null);
-        setEventNotFound(true);
-        setEventError(null);
-        return null;
+        setEvents([]);
       }
-      const msg = err instanceof Error ? err.message : "Failed to load event";
+      const msg = err instanceof Error ? err.message : "Failed to load events";
       setEventError(msg);
       return null;
     } finally {
       setEventLoading(false);
+      setEventsLoading(false);
     }
   }, []);
 
@@ -150,17 +179,11 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       setEventLoading(true);
       try {
         const res = await api.createEvent(payload);
-        setEvent(res.event);
-        setEventNotFound(false);
         setEventError(null);
-        toast(res.message || "Event created successfully", "success");
+        await refreshEvents();
+        toast(res.message || "Event created (inactive)", "success");
         return res.event;
       } catch (err: unknown) {
-        if (err instanceof api.ApiError && (err.status === 409 || err.code === "EVENT_ALREADY_EXISTS")) {
-          toast("An event already exists. Loaded existing event.", "info");
-          const existing = await refreshEvent();
-          if (existing) return existing;
-        }
         const msg = err instanceof Error ? err.message : "Failed to create event";
         toast(msg, "error");
         throw err;
@@ -168,16 +191,17 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         setEventLoading(false);
       }
     },
-    [refreshEvent, toast]
+    [refreshEvents, toast]
   );
 
   const handleUpdateEvent = useCallback(
-    async (payload: UpdateEventInput): Promise<ApiEvent> => {
+    async (id: string, payload: UpdateEventInput): Promise<ApiEvent> => {
       setEventLoading(true);
       try {
-        const res = await api.updateEvent(payload);
-        setEvent(res.event);
+        const res = await api.updateEvent(id, payload);
         setEventError(null);
+        setEvents((prev) => prev.map((ev) => (ev.id === id ? res.event : ev)));
+        setEvent((prev) => (prev && prev.id === id ? res.event : prev));
         toast(res.message || "Event updated successfully", "success");
         return res.event;
       } catch (err: unknown) {
@@ -192,13 +216,16 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const handleSetEventStatus = useCallback(
-    async (status: EventStatus): Promise<ApiEvent> => {
+    async (id: string, status: EventStatus): Promise<ApiEvent> => {
       setEventLoading(true);
       try {
-        const res = await api.setEventStatus(status);
-        setEvent(res.event);
+        const res = await api.setEventStatus(id, status);
         setEventError(null);
-        toast(res.message || `Event marked as ${status}`, "success");
+        await refreshEvent();
+        toast(
+          res.message || (status === "ACTIVE" ? "Event activated" : "Event deactivated"),
+          "success"
+        );
         return res.event;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Failed to update event status";
@@ -208,7 +235,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         setEventLoading(false);
       }
     },
-    [toast]
+    [refreshEvent, toast]
   );
 
   // Counter Handlers
@@ -216,6 +243,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     async (params: ListCountersParams = {}): Promise<ListCountersResponse | null> => {
       setCountersLoading(true);
       setCountersError(null);
+      setCountersForbidden(false);
       try {
         const data = await api.listCounters(params);
         setCounters(data.items);
@@ -223,6 +251,12 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         setCounterPagination(data.pagination);
         return data;
       } catch (err: unknown) {
+        if (err instanceof api.ApiError && err.status === 403) {
+          setCountersForbidden(true);
+          setCounters([]);
+          setCounterSummary(null);
+          setCounterPagination(null);
+        }
         const msg = err instanceof Error ? err.message : "Failed to load counters";
         setCountersError(msg);
         return null;
@@ -304,30 +338,80 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     [toast]
   );
 
+  const syncAuthorizedContextData = useCallback(
+    (profile: AdminUser | null) => {
+      if (!profile) return;
+
+      if (hasPermission(profile, "events:view")) {
+        void refreshEvent();
+      } else {
+        setEvent(null);
+        setEvents([]);
+        setEventError(null);
+        setEventForbidden(false);
+      }
+
+      if (hasPermission(profile, "counters:view")) {
+        void fetchCounters();
+      } else {
+        setCounters([]);
+        setCounterSummary(null);
+        setCounterPagination(null);
+        setCountersError(null);
+        setCountersForbidden(false);
+      }
+
+      if (hasPermission(profile, "attendees:view")) {
+        void refreshTotalAttendees();
+      } else {
+        setTotalAttendees(0);
+      }
+    },
+    [fetchCounters, refreshEvent, refreshTotalAttendees]
+  );
+
   // Auth Handlers
   const logout = useCallback(() => {
     clearStoredAuth();
     setIsAuthenticated(false);
     setAdmin(null);
     setEvent(null);
-    setEventNotFound(false);
+    setEvents([]);
     setEventError(null);
+    setEventForbidden(false);
     setCounters([]);
     setCounterSummary(null);
     setCounterPagination(null);
+    setCountersError(null);
+    setCountersForbidden(false);
     setTotalAttendees(0);
   }, []);
 
+  const refreshProfile = useCallback(async (): Promise<AdminUser | null> => {
+    try {
+      const profile = await api.getAdminProfile();
+      updateStoredAdmin(profile);
+      setAdmin(profile);
+      setIsAuthenticated(true);
+      syncAuthorizedContextData(profile);
+      return profile;
+    } catch (err: unknown) {
+      if (err instanceof api.ApiError && err.status === 401) {
+        logout();
+      }
+      return null;
+    }
+  }, [logout, syncAuthorizedContextData]);
+
   const login = useCallback(
     (token: string, expiresAt: string, adminUser: AdminUser) => {
-      setStoredAuth(token, expiresAt, adminUser);
-      setAdmin(adminUser);
+      const normalized = normalizeAdminProfile(adminUser) || adminUser;
+      setStoredAuth(token, expiresAt, normalized);
+      setAdmin(normalized);
       setIsAuthenticated(true);
-      refreshEvent();
-      fetchCounters();
-      refreshTotalAttendees();
+      syncAuthorizedContextData(normalized);
     },
-    [fetchCounters, refreshEvent, refreshTotalAttendees]
+    [syncAuthorizedContextData]
   );
 
   // Initial Auth & Session check
@@ -347,24 +431,31 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      const rawCached = getStoredRawAdmin();
+      const cachedProfile = getStoredAdmin();
+      const canHydrateCached = Boolean(cachedProfile && hasRbacProfileShape(rawCached));
+
+      if (canHydrateCached && cachedProfile) {
+        setAdmin(cachedProfile);
+        setIsAuthenticated(true);
+        setAuthReady(true);
+        syncAuthorizedContextData(cachedProfile);
+      }
+
       try {
         const profile = await api.getAdminProfile();
+        updateStoredAdmin(profile);
         setAdmin(profile);
         setIsAuthenticated(true);
-        await Promise.all([refreshEvent(), fetchCounters(), refreshTotalAttendees()]);
+        syncAuthorizedContextData(profile);
       } catch (err: unknown) {
         if (err instanceof api.ApiError && err.status === 401) {
           clearStoredAuth();
           setIsAuthenticated(false);
           setAdmin(null);
-        } else {
-          const cachedProfile = getStoredAdmin();
-          if (cachedProfile) {
-            setAdmin(cachedProfile);
-            setIsAuthenticated(true);
-          } else {
-            setIsAuthenticated(false);
-          }
+        } else if (!canHydrateCached) {
+          setIsAuthenticated(false);
+          setAdmin(null);
         }
       } finally {
         setAuthReady(true);
@@ -376,13 +467,12 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       unsub();
     };
-  }, [fetchCounters, refreshEvent, toast]);
+  }, [syncAuthorizedContextData, toast]);
 
   // Formatted settings object for backward compatibility
   const settings: EventSettings = {
-    name: event?.eventName || "Event",
-    start: event?.day1Date || "",
-    end: event?.day2Date || "",
+    name: event?.eventName || "No Active Event",
+    eventDate: event?.eventDate || "",
     timezone: event?.timezone || "Asia/Kolkata",
     barcode: "CODE_128",
     status: event?.status || "INACTIVE",
@@ -390,19 +480,22 @@ export default function AppProvider({ children }: { children: ReactNode }) {
 
   const Icon = { success: CheckCircle2, error: XCircle, info: Info };
   const tone = {
-    success: "text-emerald-600 border-emerald-200 bg-emerald-50/90",
-    error: "text-red-600 border-red-200 bg-red-50/90",
-    info: "text-indigo-600 border-indigo-200 bg-indigo-50/90",
+    success: "text-[#9ef587] border-emerald-400/25 bg-[#0c1a11]/95",
+    error: "text-rose-400 border-rose-400/25 bg-[#1a0d10]/95",
+    info: "text-sky-400 border-sky-400/25 bg-[#0c141c]/95",
   };
 
   return (
     <AppCtx.Provider
       value={{
+        events,
+        eventsLoading,
         event,
         eventLoading,
         eventError,
-        eventNotFound,
+        eventForbidden,
         refreshEvent,
+        refreshEvents,
         createEvent: handleCreateEvent,
         updateEvent: handleUpdateEvent,
         setEventStatus: handleSetEventStatus,
@@ -413,6 +506,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         counterPagination,
         countersLoading,
         countersError,
+        countersForbidden,
         fetchCounters,
         createCounter: handleCreateCounter,
         updateCounter: handleUpdateCounter,
@@ -427,6 +521,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         isAuthenticated,
         authReady,
         login,
+        refreshProfile,
         logout,
       }}
     >
@@ -441,10 +536,10 @@ export default function AppProvider({ children }: { children: ReactNode }) {
           return (
             <div
               key={t.id}
-              className={`flex items-start gap-2.5 rounded-lg border p-3 text-sm shadow-lg backdrop-blur-sm transition-all duration-200 ${tone[t.kind]}`}
+              className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-sm shadow-2xl backdrop-blur-xl transition-all duration-200 ${tone[t.kind]}`}
             >
               <I className="mt-0.5 h-4 w-4 shrink-0" />
-              <span className="font-medium text-slate-900">{t.msg}</span>
+              <span className="font-medium text-zinc-100">{t.msg}</span>
             </div>
           );
         })}

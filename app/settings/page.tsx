@@ -1,112 +1,116 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
 import {
   AlertCircle,
   Calendar,
-  CheckCircle,
-  Clock,
+  CalendarCheck2,
+  CheckCircle2,
   Globe,
   Loader2,
+  Pencil,
+  Plus,
   Power,
+  RefreshCw,
   RotateCcw,
-  Save,
-  Tag,
 } from "lucide-react";
+import AccessDenied from "@/components/AccessDenied";
 import { useApp } from "@/components/AppProvider";
-import { Badge } from "@/components/ui";
+import { Badge, BrandLoader, Detail, Modal, Table } from "@/components/ui";
 import { fmtDate, fmtTime } from "@/lib/format";
-import type { EventStatus } from "@/lib/types";
+import { hasPermission } from "@/lib/permissions";
+import * as api from "@/lib/api";
+import type { ApiEvent, EventStatus } from "@/lib/types";
 
 const TIMEZONES = [
   "Asia/Kolkata",
   "Asia/Dubai",
   "Asia/Singapore",
   "Asia/Tokyo",
+  "Asia/Bangkok",
+  "Asia/Colombo",
+  "Asia/Dhaka",
+  "Asia/Kathmandu",
   "Europe/London",
   "Europe/Paris",
+  "Europe/Berlin",
   "America/New_York",
+  "America/Chicago",
   "America/Los_Angeles",
+  "Australia/Sydney",
   "UTC",
 ];
 
-export default function SettingsPage() {
-  const router = useRouter();
+function getTodayDateString(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export default function EventsPage() {
   const {
     admin,
-    event,
+    events,
+    eventsLoading,
+    event: activeEvent,
     eventLoading,
     eventError,
-    eventNotFound,
+    eventForbidden,
+    refreshEvent,
     createEvent,
     updateEvent,
     setEventStatus,
-    refreshEvent,
     toast,
   } = useApp();
 
-  const isModerator = admin?.role?.toLowerCase() === "moderator";
+  const canView = hasPermission(admin, "events:view");
+  const canCreate = hasPermission(admin, "events:create");
+  const canUpdate = hasPermission(admin, "events:update");
+  const canManage = hasPermission(admin, "events:manage");
 
-  useEffect(() => {
-    if (isModerator) {
-      router.replace("/");
-    }
-  }, [isModerator, router]);
-
-  if (isModerator) {
-    return null;
-  }
-
-  // Create Event Form State
+  // Create Modal state
+  const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState("");
-  const [createDay1, setCreateDay1] = useState("2026-11-20");
-  const [createDay2, setCreateDay2] = useState("2026-11-21");
+  const [createDate, setCreateDate] = useState(getTodayDateString);
   const [createTz, setCreateTz] = useState("Asia/Kolkata");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  // Edit Event Form State
+  // Edit Modal state
+  const [editingEvent, setEditingEvent] = useState<ApiEvent | null>(null);
   const [editName, setEditName] = useState("");
-  const [editDay1, setEditDay1] = useState("");
-  const [editDay2, setEditDay2] = useState("");
+  const [editDate, setEditDate] = useState("");
   const [editTz, setEditTz] = useState("Asia/Kolkata");
   const [updating, setUpdating] = useState(false);
-  const [togglingStatus, setTogglingStatus] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
-  // Sync edit form with event when event changes
-  useEffect(() => {
-    if (event) {
-      setEditName(event.eventName);
-      setEditDay1(event.day1Date);
-      setEditDay2(event.day2Date);
-      setEditTz(event.timezone || "Asia/Kolkata");
-      setEditError(null);
-    }
-  }, [event]);
+  // Details Modal state
+  const [inspectEvent, setInspectEvent] = useState<ApiEvent | null>(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
 
-  // Check if form is dirty
-  const isDirty =
-    Boolean(event) &&
-    (editName !== event?.eventName ||
-      editDay1 !== event?.day1Date ||
-      editDay2 !== event?.day2Date ||
-      editTz !== event?.timezone);
+  // Per-row status toggle loading
+  const [togglingId, setTogglingId] = useState<string | null>(null);
 
-  // Handle Discard
-  const handleDiscard = () => {
-    if (event) {
-      setEditName(event.eventName);
-      setEditDay1(event.day1Date);
-      setEditDay2(event.day2Date);
-      setEditTz(event.timezone || "Asia/Kolkata");
-      setEditError(null);
-    }
+  if (eventForbidden) {
+    return (
+      <AccessDenied
+        sectionName="Events"
+        message={eventError || undefined}
+      />
+    );
+  }
+
+  const openCreateModal = () => {
+    setCreateName("");
+    setCreateDate(getTodayDateString());
+    setCreateTz("Asia/Kolkata");
+    setCreateError(null);
+    setCreateOpen(true);
   };
 
-  // Handle Create Event
-  const handleCreateSubmit = async (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setCreateError(null);
 
@@ -115,12 +119,8 @@ export default function SettingsPage() {
       setCreateError("Event name is required.");
       return;
     }
-    if (!createDay1 || !createDay2) {
-      setCreateError("Both Day 1 and Day 2 dates are required.");
-      return;
-    }
-    if (createDay2 <= createDay1) {
-      setCreateError("Day 2 date must be later than Day 1 date.");
+    if (!createDate) {
+      setCreateError("Event date is required.");
       return;
     }
 
@@ -128,10 +128,10 @@ export default function SettingsPage() {
     try {
       await createEvent({
         eventName: name,
-        day1Date: createDay1,
-        day2Date: createDay2,
-        timezone: createTz,
+        eventDate: createDate,
+        timezone: createTz.trim() || "Asia/Kolkata",
       });
+      setCreateOpen(false);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to create event";
       setCreateError(msg);
@@ -140,36 +140,51 @@ export default function SettingsPage() {
     }
   };
 
-  // Handle Update Event Details
-  const handleUpdateSubmit = async (e: React.FormEvent) => {
+  const openEditModal = (ev: ApiEvent) => {
+    setEditingEvent(ev);
+    setEditName(ev.eventName);
+    setEditDate(ev.eventDate || "");
+    setEditTz(ev.timezone || "Asia/Kolkata");
+    setEditError(null);
+  };
+
+  const isEditDirty =
+    Boolean(editingEvent) &&
+    (editName.trim() !== (editingEvent?.eventName || "") ||
+      editDate !== (editingEvent?.eventDate || "") ||
+      editTz.trim() !== (editingEvent?.timezone || "Asia/Kolkata"));
+
+  const handleUpdateSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!editingEvent) return;
     setEditError(null);
 
-    const name = editName.trim();
-    if (!name) {
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
       setEditError("Event name is required.");
-      toast("Event name is required.", "error");
       return;
     }
-    if (!editDay1 || !editDay2) {
-      setEditError("Both Day 1 and Day 2 dates are required.");
-      toast("Both Day 1 and Day 2 dates are required.", "error");
+    if (!editDate) {
+      setEditError("Event date is required.");
       return;
     }
-    if (editDay2 <= editDay1) {
-      setEditError("Day 2 date must be later than Day 1 date.");
-      toast("Day 2 date must be later than Day 1 date.", "error");
+
+    const payload: { eventName?: string; eventDate?: string; timezone?: string } = {};
+    if (trimmedName !== editingEvent.eventName) payload.eventName = trimmedName;
+    if (editDate !== editingEvent.eventDate) payload.eventDate = editDate;
+    if (editTz.trim() !== (editingEvent.timezone || "Asia/Kolkata")) {
+      payload.timezone = editTz.trim();
+    }
+
+    if (Object.keys(payload).length === 0) {
+      setEditingEvent(null);
       return;
     }
 
     setUpdating(true);
     try {
-      await updateEvent({
-        eventName: name,
-        day1Date: editDay1,
-        day2Date: editDay2,
-        timezone: editTz,
-      });
+      await updateEvent(editingEvent.id, payload);
+      setEditingEvent(null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to update event";
       setEditError(msg);
@@ -178,70 +193,347 @@ export default function SettingsPage() {
     }
   };
 
-  // Handle Activate / Deactivate
-  const handleStatusToggle = async () => {
-    if (!event) return;
-    const nextStatus: EventStatus = event.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-    setTogglingStatus(true);
+  const handleInspect = async (ev: ApiEvent) => {
+    setInspectEvent(ev);
+    setInspectLoading(true);
     try {
-      await setEventStatus(nextStatus);
-    } catch {
-      // toast is already fired by handleSetEventStatus
+      const fresh = await api.getEvent(ev.id);
+      setInspectEvent(fresh);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to fetch event details";
+      toast(msg, "error");
     } finally {
-      setTogglingStatus(false);
+      setInspectLoading(false);
     }
   };
 
-  if (eventLoading && !event && !eventNotFound) {
-    return (
-      <div className="flex h-96 flex-col items-center justify-center gap-3">
-        <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
-        <span className="text-sm font-medium text-slate-500">Loading....</span>
-      </div>
-    );
-  }
+  const handleToggleStatus = async (ev: ApiEvent) => {
+    const nextStatus: EventStatus = ev.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+    setTogglingId(ev.id);
+    try {
+      await setEventStatus(ev.id, nextStatus);
+    } catch {
+      // toast handled by AppProvider
+    } finally {
+      setTogglingId(null);
+    }
+  };
 
-  // Case 1: No event created yet (HTTP 404 NOT_FOUND)
-  if (eventNotFound) {
-    return (
-      <div className="mx-auto max-w-2xl space-y-6">
-        <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-5 text-indigo-950">
-          <div className="flex items-start gap-3">
-            <Calendar className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600" />
-            <div>
-              <h2 className="text-base font-semibold">No Event Configured</h2>
-              <p className="mt-1 text-sm text-indigo-800">
-                The database currently does not have an active event record. Create your event to get started with
-                check-ins and counter management.
-              </p>
+  const timezoneOptionsFor = (currentTz: string) =>
+    currentTz && !TIMEZONES.includes(currentTz) ? [currentTz, ...TIMEZONES] : TIMEZONES;
+
+  return (
+    <div className="space-y-6">
+      {/* Active Event Spotlight */}
+      {canView ? (
+        <div
+          className={`card p-6 ${
+            activeEvent ? "border-[#9ef587]/25" : "border-amber-400/20"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  Active Check-In Event
+                </span>
+                <Badge value={activeEvent ? "ACTIVE" : "INACTIVE"} />
+              </div>
+
+              {activeEvent ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="text-xl font-bold text-white">{activeEvent.eventName}</h2>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-zinc-200">
+                    <Calendar className="h-3.5 w-3.5 text-[#9ef587]" />
+                    {fmtDate(activeEvent.eventDate)}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-zinc-300">
+                    <Globe className="h-3.5 w-3.5 text-zinc-400" />
+                    {activeEvent.timezone}
+                  </span>
+                </div>
+              ) : (
+                <h2 className="text-lg font-semibold text-amber-200">
+                  No event currently active
+                </h2>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {activeEvent ? (
+                <>
+                  {canUpdate && (
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(activeEvent)}
+                      className="btn text-xs"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit Active
+                    </button>
+                  )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStatus(activeEvent)}
+                      disabled={togglingId === activeEvent.id}
+                      className="btn text-xs border-rose-500/30 bg-rose-500/15 text-rose-200 hover:border-rose-400/50 hover:bg-rose-500/25 hover:text-white"
+                    >
+                      {togglingId === activeEvent.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Power className="h-3.5 w-3.5" />
+                      )}
+                      Deactivate
+                    </button>
+                  )}
+                </>
+              ) : (
+                canCreate && (
+                  <button
+                    type="button"
+                    onClick={openCreateModal}
+                    className="btn btn-primary text-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Create Event
+                  </button>
+                )
+              )}
             </div>
           </div>
         </div>
+      ) : (
+        canCreate && (
+          <div className="card flex flex-wrap items-center justify-between gap-4 p-5">
+            <div className="text-xs text-zinc-400">
+              Event creation is available for your role.
+            </div>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="btn btn-primary text-xs"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Create Event
+            </button>
+          </div>
+        )
+      )}
 
-        <div className="card p-6">
-          <h1 className="text-lg font-semibold text-slate-900">Create Event</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Define your two-day event schedule and timezone. New events start in INACTIVE status.
-          </p>
-
-          {createError && (
-            <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-              <span>{createError}</span>
+      {/* Restricted / Error State */}
+      {!canView ? (
+        <AccessDenied
+          sectionName="Events Directory"
+          message="Viewing the events list requires the events:view permission."
+          showFallbackAction={!canCreate}
+        />
+      ) : (
+        <>
+          {eventError && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/25 bg-rose-500/10 p-4 text-sm text-rose-200">
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="h-5 w-5 shrink-0 text-rose-400" />
+                <span>{eventError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => refreshEvent()}
+                className="btn text-xs py-1 px-3"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Retry
+              </button>
             </div>
           )}
 
-          <form onSubmit={handleCreateSubmit} className="mt-6 space-y-4">
+          {/* Events Directory Table */}
+          <div className="card overflow-hidden">
+            <Table
+              loading={(eventLoading || eventsLoading) && events.length === 0}
+              rows={events}
+              rowKey={(ev) => ev.id}
+              searchPlaceholder="Search events..."
+              empty="No events created yet. Create your first event to start accepting check-ins."
+              headerTitle={
+                <div className="flex items-center gap-2.5">
+                  <CalendarCheck2 className="h-4 w-4 text-[#9ef587]" />
+                  <h3 className="text-base font-semibold text-white">All Events</h3>
+                  <span className="rounded-lg border border-white/[0.07] bg-white/[0.04] px-2 py-0.5 text-xs font-medium text-zinc-300 tabular-nums">
+                    {events.length}
+                  </span>
+                </div>
+              }
+              headerAction={
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => refreshEvent()}
+                    disabled={eventLoading || eventsLoading}
+                    className="btn py-1.5 px-3 text-xs"
+                    title="Refresh events list"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${
+                        eventLoading || eventsLoading ? "animate-spin" : ""
+                      }`}
+                    />
+                    Refresh
+                  </button>
+                  {canCreate && (
+                    <button
+                      type="button"
+                      onClick={openCreateModal}
+                      className="btn btn-primary py-1.5 px-3.5 text-xs"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Create Event
+                    </button>
+                  )}
+                </div>
+              }
+              cols={[
+                {
+                  header: "Event Name",
+                  filterValue: (ev) => ev.eventName,
+                  sortValue: (ev) => ev.eventName,
+                  cell: (ev) => (
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          ev.status === "ACTIVE"
+                            ? "bg-[#9ef587] shadow-[0_0_10px_#9ef587]"
+                            : "bg-zinc-600"
+                        }`}
+                      />
+                      <span className="font-semibold text-zinc-100">{ev.eventName}</span>
+                    </div>
+                  ),
+                },
+                {
+                  header: "Event Date",
+                  sortValue: (ev) => ev.eventDate || "",
+                  filterValue: (ev) => fmtDate(ev.eventDate),
+                  cell: (ev) => (
+                    <span className="text-xs font-medium text-zinc-200 tabular-nums">
+                      {fmtDate(ev.eventDate)}
+                    </span>
+                  ),
+                },
+                {
+                  header: "Timezone",
+                  cell: (ev) => (
+                    <span className="font-mono text-xs text-zinc-300">
+                      {ev.timezone || "Asia/Kolkata"}
+                    </span>
+                  ),
+                },
+                {
+                  header: "Status",
+                  cell: (ev) => <Badge value={ev.status} />,
+                },
+                {
+                  header: "Created",
+                  cell: (ev) => (
+                    <span className="text-xs text-zinc-400">
+                      {ev.createdAt ? fmtTime(ev.createdAt) : "—"}
+                    </span>
+                  ),
+                },
+                {
+                  header: "Actions",
+                  cell: (ev) => {
+                    const isActive = ev.status === "ACTIVE";
+                    const isBusy = togglingId === ev.id;
+                    return (
+                      <div className="flex items-center gap-1.5">
+                        {canManage && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(ev)}
+                            disabled={isBusy}
+                            className={`btn py-1 px-2.5 text-xs font-medium ${
+                              isActive
+                                ? "border-rose-500/25 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                                : "border-emerald-400/25 bg-emerald-500/15 text-[#9ef587] hover:bg-emerald-500/25"
+                            }`}
+                            title={
+                              isActive
+                                ? "Deactivate event"
+                                : "Activate event (automatically deactivates any currently active event)"
+                            }
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : isActive ? (
+                              <Power className="h-3.5 w-3.5" />
+                            ) : (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            )}
+                            {isActive ? "Deactivate" : "Activate"}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleInspect(ev)}
+                          className="btn py-1 px-2.5 text-xs"
+                          title="View event details"
+                        >
+                          Details
+                        </button>
+
+                        {canUpdate && (
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(ev)}
+                            className="btn py-1 px-2 text-xs"
+                            aria-label={`Edit ${ev.eventName}`}
+                            title="Edit event"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  },
+                },
+              ]}
+            />
+          </div>
+        </>
+      )}
+
+      {/* Create Event Modal */}
+      {createOpen && (
+        <Modal
+          title="Create New Event"
+          onClose={() => {
+            if (!creating) setCreateOpen(false);
+          }}
+        >
+          <form onSubmit={handleCreateSubmit} className="space-y-4">
+            <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-xs text-zinc-300">
+              New events start as <span className="font-semibold text-white">INACTIVE</span>. Activate it from the list when ready to accept scans.
+            </div>
+
+            {createError && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-sm text-rose-200">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                <span>{createError}</span>
+              </div>
+            )}
+
             <div>
-              <label className="label" htmlFor="create-name">
-                Event Name
+              <label className="label" htmlFor="c-ev-name">
+                Event Name *
               </label>
               <input
-                id="create-name"
+                id="c-ev-name"
                 className="input"
                 value={createName}
                 onChange={(e) => setCreateName(e.target.value)}
-                placeholder="e.g. Annual Summit 2026"
+                placeholder="e.g. Product Launch 2026"
                 maxLength={200}
                 required
               />
@@ -249,298 +541,222 @@ export default function SettingsPage() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="label" htmlFor="create-day1">
-                  Day 1 Date (YYYY-MM-DD)
+                <label className="label" htmlFor="c-ev-date">
+                  Event Date *
                 </label>
                 <input
-                  id="create-day1"
+                  id="c-ev-date"
                   type="date"
                   className="input"
-                  value={createDay1}
-                  onChange={(e) => setCreateDay1(e.target.value)}
+                  value={createDate}
+                  onChange={(e) => setCreateDate(e.target.value)}
                   required
                 />
               </div>
 
               <div>
-                <label className="label" htmlFor="create-day2">
-                  Day 2 Date (YYYY-MM-DD)
+                <label className="label" htmlFor="c-ev-tz">
+                  Timezone
                 </label>
-                <input
-                  id="create-day2"
-                  type="date"
+                <select
+                  id="c-ev-tz"
                   className="input"
-                  value={createDay2}
-                  onChange={(e) => setCreateDay2(e.target.value)}
-                  required
-                />
+                  value={createTz}
+                  onChange={(e) => setCreateTz(e.target.value)}
+                >
+                  {timezoneOptionsFor(createTz).map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            <div>
-              <label className="label" htmlFor="create-tz">
-                Timezone
-              </label>
-              <select
-                id="create-tz"
-                className="input"
-                value={createTz}
-                onChange={(e) => setCreateTz(e.target.value)}
+            <div className="mt-5 flex justify-end gap-2 border-t border-white/[0.08] pt-4">
+              <button
+                type="button"
+                className="btn"
+                disabled={creating}
+                onClick={() => setCreateOpen(false)}
               >
-                {TIMEZONES.map((tz) => (
-                  <option key={tz} value={tz}>
-                    {tz}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="pt-2">
+                Cancel
+              </button>
               <button
                 type="submit"
+                className="btn btn-primary"
                 disabled={creating}
-                className="btn btn-primary w-full justify-center sm:w-auto"
               >
                 {creating ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Creating Event...
+                    Creating...
                   </>
                 ) : (
                   <>
-                    <Calendar className="h-4 w-4" />
+                    <Plus className="h-4 w-4" />
                     Create Event
                   </>
                 )}
               </button>
             </div>
           </form>
-        </div>
-      </div>
-    );
-  }
+        </Modal>
+      )}
 
-  // Case 2: General error loading event
-  if (eventError && !event) {
-    return (
-      <div className="mx-auto max-w-2xl rounded-xl border border-red-200 bg-red-50 p-6 text-center">
-        <AlertCircle className="mx-auto h-8 w-8 text-red-600" />
-        <h2 className="mt-2 text-base font-semibold text-red-900">Failed to Load Event</h2>
-        <p className="mt-1 text-sm text-red-700">{eventError}</p>
-        <button
-          onClick={() => refreshEvent()}
-          className="btn btn-primary mt-4 inline-flex items-center gap-2"
+      {/* Edit Event Modal */}
+      {editingEvent && (
+        <Modal
+          title={`Edit Event · ${editingEvent.eventName}`}
+          onClose={() => {
+            if (!updating) setEditingEvent(null);
+          }}
         >
-          <RotateCcw className="h-4 w-4" />
-          Retry Connection
-        </button>
-      </div>
-    );
-  }
+          <form onSubmit={handleUpdateSubmit} className="space-y-4">
+            {editError && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-sm text-rose-200">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                <span>{editError}</span>
+              </div>
+            )}
 
-  // Case 3: Event exists
-  return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      {/* Status Card */}
-      <div className="card p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-lg font-semibold text-slate-900">Event Check-In Status</h2>
-              {event && <Badge value={event.status} />}
+            <div>
+              <label className="label" htmlFor="e-ev-name">
+                Event Name *
+              </label>
+              <input
+                id="e-ev-name"
+                className="input"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                maxLength={200}
+                required
+              />
             </div>
-            <p className="mt-1.5 text-sm text-slate-500">
-              {event?.status === "ACTIVE"
-                ? `Check-ins are OPEN. Attendees can check in on Day 1 (${fmtDate(
-                    event.day1Date
-                  )}) and Day 2 (${fmtDate(event.day2Date)}) in ${event.timezone}.`
-                : "Check-ins are CLOSED. All counter scan attempts will be rejected with EVENT_INACTIVE."}
-            </p>
-          </div>
 
-          <button
-            type="button"
-            onClick={handleStatusToggle}
-            disabled={togglingStatus}
-            className={`btn inline-flex items-center gap-2 px-4 py-2 font-medium ${
-              event?.status === "ACTIVE"
-                ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-                : "btn-primary"
-            }`}
-          >
-            {togglingStatus ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Power className="h-4 w-4" />
-            )}
-            {event?.status === "ACTIVE" ? "Deactivate Event" : "Activate Event"}
-          </button>
-        </div>
-      </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="label" htmlFor="e-ev-date">
+                  Event Date *
+                </label>
+                <input
+                  id="e-ev-date"
+                  type="date"
+                  className="input"
+                  value={editDate}
+                  onChange={(e) => setEditDate(e.target.value)}
+                  required
+                />
+              </div>
 
-      {/* Edit Form */}
-      <form onSubmit={handleUpdateSubmit} className="card p-6">
-        <div className="border-b border-slate-100 pb-4">
-          <h2 className="text-lg font-semibold text-slate-900">Event Settings</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Configure the official event name, dates, and timezone. Updates are saved directly to the backend database.
-          </p>
-        </div>
+              <div>
+                <label className="label" htmlFor="e-ev-tz">
+                  Timezone
+                </label>
+                <select
+                  id="e-ev-tz"
+                  className="input"
+                  value={editTz}
+                  onChange={(e) => setEditTz(e.target.value)}
+                >
+                  {timezoneOptionsFor(editTz).map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
-        {editError && (
-          <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-            <span>{editError}</span>
-          </div>
-        )}
+            <div className="mt-5 flex justify-end gap-2 border-t border-white/[0.08] pt-4">
+              <button
+                type="button"
+                className="btn"
+                disabled={updating}
+                onClick={() => setEditingEvent(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={updating || !isEditDirty}
+              >
+                {updating ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  "Save Changes"
+                )}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <label className="label" htmlFor="s-name">
-              Event Name
-            </label>
-            <input
-              id="s-name"
-              className="input"
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              placeholder="e.g. Annual Summit 2026"
-              maxLength={200}
-              required
-            />
-          </div>
+      {/* Event Details Modal */}
+      {inspectEvent && (
+        <Modal
+          title={inspectEvent.eventName}
+          onClose={() => setInspectEvent(null)}
+        >
+          {inspectLoading ? (
+            <BrandLoader compact label="Refreshing event details..." />
+          ) : (
+            <div className="space-y-4">
+              <Detail
+                rows={[
+                  ["Event Name", inspectEvent.eventName],
+                  ["Status", <Badge key="st" value={inspectEvent.status} />],
+                  ["Event Date", fmtDate(inspectEvent.eventDate)],
+                  ["Timezone", <span key="tz" className="font-mono text-xs">{inspectEvent.timezone}</span>],
+                  ["Event UUID", <span key="id" className="font-mono text-xs text-zinc-400 break-all">{inspectEvent.id}</span>],
+                  ["Created At", inspectEvent.createdAt ? fmtTime(inspectEvent.createdAt) : "—"],
+                  ["Last Updated", inspectEvent.updatedAt ? fmtTime(inspectEvent.updatedAt) : "—"],
+                ]}
+              />
 
-          <div>
-            <label className="label" htmlFor="s-start">
-              Day 1 Date
-            </label>
-            <input
-              id="s-start"
-              type="date"
-              className="input"
-              value={editDay1}
-              onChange={(e) => setEditDay1(e.target.value)}
-              required
-            />
-          </div>
-
-          <div>
-            <label className="label" htmlFor="s-end">
-              Day 2 Date
-            </label>
-            <input
-              id="s-end"
-              type="date"
-              className="input"
-              value={editDay2}
-              onChange={(e) => setEditDay2(e.target.value)}
-              required
-            />
-          </div>
-
-          <div>
-            <label className="label" htmlFor="s-tz">
-              Timezone
-            </label>
-            <select
-              id="s-tz"
-              className="input"
-              value={editTz}
-              onChange={(e) => setEditTz(e.target.value)}
-            >
-              {TIMEZONES.map((tz) => (
-                <option key={tz} value={tz}>
-                  {tz}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="label" htmlFor="s-bc">
-              Barcode Format
-            </label>
-            <select
-              id="s-bc"
-              className="input cursor-not-allowed bg-slate-50 text-slate-500"
-              disabled
-              title="Code 128 is the required format for check-in tickets"
-              value="CODE_128"
-            >
-              <option value="CODE_128">CODE_128 (Standard)</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-          <div className="text-xs text-slate-500">
-            {isDirty ? (
-              <span className="font-medium text-amber-600">Unsaved changes pending</span>
-            ) : (
-              <span>All changes saved to backend</span>
-            )}
-          </div>
-
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="btn"
-              disabled={!isDirty || updating}
-              onClick={handleDiscard}
-            >
-              <RotateCcw className="h-4 w-4" />
-              Discard
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={!isDirty || updating}
-            >
-              {updating ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                <>
-                  <Save className="h-4 w-4" />
-                  Save Changes
-                </>
+              {(canUpdate || canManage) && (
+                <div className="flex justify-end gap-2 border-t border-white/[0.08] pt-3">
+                  {canUpdate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = inspectEvent;
+                        setInspectEvent(null);
+                        openEditModal(target);
+                      }}
+                      className="btn text-xs"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit Event
+                    </button>
+                  )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const target = inspectEvent;
+                        await handleToggleStatus(target);
+                        setInspectEvent(null);
+                      }}
+                      disabled={togglingId === inspectEvent.id}
+                      className={`btn text-xs ${
+                        inspectEvent.status === "ACTIVE"
+                          ? "border-rose-500/25 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                          : "btn-primary"
+                      }`}
+                    >
+                      {inspectEvent.status === "ACTIVE" ? "Deactivate" : "Activate Event"}
+                    </button>
+                  )}
+                </div>
               )}
-            </button>
-          </div>
-        </div>
-      </form>
-
-      {/* Metadata Card */}
-      {event && (
-        <div className="card p-6 text-sm text-slate-600">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            System Metadata
-          </h3>
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <span className="text-xs text-slate-400">Event ID</span>
-              <p className="mt-0.5 font-mono text-xs text-slate-700">{event.id}</p>
             </div>
-            <div>
-              <span className="text-xs text-slate-400">Current Status</span>
-              <p className="mt-0.5 font-medium text-slate-800">{event.status}</p>
-            </div>
-            <div>
-              <span className="text-xs text-slate-400">Created At</span>
-              <p className="mt-0.5 text-xs text-slate-700">
-                {event.createdAt ? fmtTime(event.createdAt) : "—"}
-              </p>
-            </div>
-            <div>
-              <span className="text-xs text-slate-400">Last Updated</span>
-              <p className="mt-0.5 text-xs text-slate-700">
-                {event.updatedAt ? fmtTime(event.updatedAt) : "—"}
-              </p>
-            </div>
-          </div>
-        </div>
+          )}
+        </Modal>
       )}
     </div>
   );

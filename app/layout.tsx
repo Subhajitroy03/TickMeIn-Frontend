@@ -4,12 +4,12 @@ import AppProvider from "@/components/AppProvider";
 import AppFrame from "@/components/AppFrame";
 
 export const metadata: Metadata = {
-  title: "goopass Event Check-in – Admin",
-  description: "goopass Event Check-In Administration Portal",
+  title: "TickmeIn Event Check-in – Admin",
+  description: "TickmeIn Event Check-In Administration Portal",
   icons: {
-    icon: "/logo.png",
-    shortcut: "/logo.png",
-    apple: "/logo.png",
+    icon: "/tickmein-icon.svg",
+    shortcut: "/tickmein-icon.svg",
+    apple: "/tickmein-icon.svg",
   },
 };
 

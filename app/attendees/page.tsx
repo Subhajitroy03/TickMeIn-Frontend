@@ -14,9 +14,11 @@ import {
   Trash2,
   Utensils,
 } from "lucide-react";
+import AccessDenied from "@/components/AccessDenied";
 import { useApp } from "@/components/AppProvider";
-import { Badge, Detail, Modal, Table } from "@/components/ui";
+import { Badge, BrandLoader, Detail, Modal, Table } from "@/components/ui";
 import { fmtDate, fmtTime } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
 import type {
   ApiAttendee,
   AttendeeActivityResponse,
@@ -28,13 +30,20 @@ import type {
 import * as api from "@/lib/api";
 
 export default function AttendeesPage() {
-  const { toast, refreshTotalAttendees, admin } = useApp();
-  const isModerator = admin?.role === "moderator";
+  const { toast, refreshTotalAttendees, admin, events } = useApp();
+  const canView = hasPermission(admin, "attendees:view");
+  const canCreate = hasPermission(admin, "attendees:create");
+  const canUpdate = hasPermission(admin, "attendees:update");
+  const canDelete = hasPermission(admin, "attendees:delete");
+  const canImport = hasPermission(admin, "attendees:import");
+  const canExport = hasPermission(admin, "attendees:export");
+  const eventNameById = new Map(events.map((ev) => [ev.id, ev.eventName]));
 
   // Attendees list state
   const [attendees, setAttendees] = useState<ApiAttendee[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(canView);
   const [error, setError] = useState<string | null>(null);
+  const [forbiddenError, setForbiddenError] = useState<string | null>(null);
 
   // Filters & Pagination state
   const [search, setSearch] = useState("");
@@ -94,8 +103,13 @@ export default function AttendeesPage() {
 
   // Load attendees
   const loadAttendees = async (targetPage = page) => {
+    if (!canView) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
+    setForbiddenError(null);
     try {
       const data = await api.listAttendees({
         page: targetPage,
@@ -109,6 +123,9 @@ export default function AttendeesPage() {
       setTotal(data.pagination.total);
       setTotalPages(data.pagination.totalPages);
     } catch (err: unknown) {
+      if (err instanceof api.ApiError && err.status === 403) {
+        setForbiddenError(err.message);
+      }
       const msg = err instanceof Error ? err.message : "Failed to load attendees";
       setError(msg);
     } finally {
@@ -118,7 +135,7 @@ export default function AttendeesPage() {
 
   useEffect(() => {
     loadAttendees(page);
-  }, [page, pageSize, regTypeFilter, sortBy, sortOrder]);
+  }, [page, pageSize, regTypeFilter, sortBy, sortOrder, canView]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -189,8 +206,10 @@ export default function AttendeesPage() {
       });
       toast("Attendee created successfully", "success");
       setCreateOpen(false);
-      loadAttendees(1);
-      refreshTotalAttendees();
+      if (canView) {
+        loadAttendees(1);
+        refreshTotalAttendees();
+      }
     } catch (err: unknown) {
       if (err instanceof api.ApiError && err.status === 409) {
         setCreateError(`Order ID '${orderId}' already exists. Please choose a unique Order ID.`);
@@ -288,261 +307,297 @@ export default function AttendeesPage() {
   return (
     <div className="space-y-6">
       {/* Top Action & Filter Bar */}
-      <div className="card p-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <form onSubmit={handleSearchSubmit} className="flex flex-1 items-center gap-2">
-            <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                className="input pl-9"
-                placeholder="Search Order ID / Barcode, name, or phone..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="btn">
-              Search
-            </button>
-          </form>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              className="input !w-auto"
-              value={regTypeFilter}
-              onChange={(e) => {
-                setRegTypeFilter(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Filter by Registration Type"
-            >
-              <option value="">All Registration Types</option>
-              <option value="Volunteer">Volunteer</option>
-              <option value="ISA Member">ISA Member</option>
-              <option value="Delegate">Delegate</option>
-              <option value="Sponsors">Sponsors</option>
-            </select>
-
-            <select
-              className="input !w-auto"
-              value={`${sortBy}-${sortOrder}`}
-              onChange={(e) => {
-                const [sb, so] = e.target.value.split("-") as [
-                  "createdAt" | "name" | "orderId" | "company",
-                  "asc" | "desc"
-                ];
-                setSortBy(sb);
-                setSortOrder(so);
-                setPage(1);
-              }}
-              aria-label="Sort Attendees"
-            >
-              <option value="createdAt-desc">Newest First</option>
-              <option value="createdAt-asc">Oldest First</option>
-              <option value="name-asc">Name (A–Z)</option>
-              <option value="name-desc">Name (Z–A)</option>
-              <option value="orderId-asc">Order ID (Asc)</option>
-              <option value="orderId-desc">Order ID (Desc)</option>
-            </select>
-
-            <button
-              onClick={() => loadAttendees(page)}
-              className="btn inline-flex items-center gap-1.5"
-              title="Refresh list"
-              disabled={loading}
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-            </button>
-
-            <button
-              type="button"
-              className="btn inline-flex items-center gap-1.5"
-              disabled={exportingExcel}
-              onClick={handleExportExcel}
-              title="Convert and export all attendees to Excel"
-            >
-              {exportingExcel ? (
-                <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
-              ) : (
-                <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-              )}
-              Convert to Excel
-            </button>
-
-            {!isModerator && (
-              <Link href="/import" className="btn inline-flex items-center gap-1.5">
-                <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-                Import Excel
-              </Link>
+      {(canView || canExport || canImport || canCreate) && (
+        <div className="card p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            {canView ? (
+              <form onSubmit={handleSearchSubmit} className="flex flex-1 items-center gap-2">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                  <input
+                    type="text"
+                    className="input pl-9"
+                    placeholder="Search Order ID / Barcode, name, or phone..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </div>
+                <button type="submit" className="btn">
+                  Search
+                </button>
+              </form>
+            ) : (
+              <div className="text-xs text-zinc-400">
+                Attendee actions available for your role
+              </div>
             )}
 
-            <button className="btn btn-primary inline-flex items-center gap-1.5" onClick={openAdd}>
-              <Plus className="h-4 w-4" />
-              Add Attendee
-            </button>
-          </div>
-        </div>
-      </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {canView && (
+                <>
+                  <select
+                    className="input !w-auto"
+                    value={regTypeFilter}
+                    onChange={(e) => {
+                      setRegTypeFilter(e.target.value);
+                      setPage(1);
+                    }}
+                    aria-label="Filter by Registration Type"
+                  >
+                    <option value="">All Registration Types</option>
+                    <option value="Volunteer">Volunteer</option>
+                    <option value="ISA Member">ISA Member</option>
+                    <option value="Delegate">Delegate</option>
+                    <option value="Sponsors">Sponsors</option>
+                  </select>
 
-      {/* Error state */}
-      {error && (
-        <div className="flex items-center gap-2.5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          <AlertCircle className="h-5 w-5 shrink-0 text-red-600" />
-          <span>{error}</span>
+                  <select
+                    className="input !w-auto"
+                    value={`${sortBy}-${sortOrder}`}
+                    onChange={(e) => {
+                      const [sb, so] = e.target.value.split("-") as [
+                        "createdAt" | "name" | "orderId" | "company",
+                        "asc" | "desc"
+                      ];
+                      setSortBy(sb);
+                      setSortOrder(so);
+                      setPage(1);
+                    }}
+                    aria-label="Sort Attendees"
+                  >
+                    <option value="createdAt-desc">Newest First</option>
+                    <option value="createdAt-asc">Oldest First</option>
+                    <option value="name-asc">Name (A–Z)</option>
+                    <option value="name-desc">Name (Z–A)</option>
+                    <option value="orderId-asc">Order ID (Asc)</option>
+                    <option value="orderId-desc">Order ID (Desc)</option>
+                  </select>
+
+                  <button
+                    onClick={() => loadAttendees(page)}
+                    className="btn inline-flex items-center gap-1.5"
+                    title="Refresh list"
+                    disabled={loading}
+                  >
+                    <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+                  </button>
+                </>
+              )}
+
+              {canExport && (
+                <button
+                  type="button"
+                  className="btn inline-flex items-center gap-1.5"
+                  disabled={exportingExcel}
+                  onClick={handleExportExcel}
+                  title="Convert and export all attendees to Excel"
+                >
+                  {exportingExcel ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-[#9ef587]" />
+                  ) : (
+                    <FileSpreadsheet className="h-4 w-4 text-[#9ef587]" />
+                  )}
+                  Convert to Excel
+                </button>
+              )}
+
+              {canImport && (
+                <Link href="/import" className="btn inline-flex items-center gap-1.5">
+                  <FileSpreadsheet className="h-4 w-4 text-[#9ef587]" />
+                  Import Excel
+                </Link>
+              )}
+
+              {canCreate && (
+                <button className="btn btn-primary inline-flex items-center gap-1.5" onClick={openAdd}>
+                  <Plus className="h-4 w-4" />
+                  Add Attendee
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Attendees Table */}
-      <div className="card overflow-hidden">
-        <Table
-          loading={loading}
-          rows={attendees}
-          rowKey={(a) => a.id}
-          empty="No attendees found matching your criteria."
-          cols={[
-            {
-              header: "Order ID / Barcode",
-              cell: (a) => (
-                <div>
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-mono font-semibold text-slate-800">
-                    {a.orderId}
-                  </code>
-                </div>
-              ),
-            },
-            {
-              header: "Full Name & Company",
-              cell: (a) => (
-                <div>
-                  <div className="font-semibold text-slate-900">{a.name}</div>
-                  {a.company ? <div className="text-xs text-slate-500">{a.company}</div> : null}
-                </div>
-              ),
-            },
-            {
-              header: "Contact & Email",
-              cell: (a) => (
-                <div className="text-xs">
-                  {a.contactNo ? <div className="text-slate-800">{a.contactNo}</div> : null}
-                  {a.email ? <div className="text-slate-500">{a.email}</div> : null}
-                  {!a.contactNo && !a.email ? <span className="text-slate-400">—</span> : null}
-                </div>
-              ),
-            },
-            {
-              header: "Type",
-              cell: (a) => (
-                a.registrationType ? (
-                  <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                    {a.registrationType}
-                  </span>
-                ) : (
-                  <span className="text-xs text-slate-400">—</span>
-                )
-              ),
-            },
-            {
-              header: "Meal",
-              cell: (a) => (
-                a.mealPreference ? (
-                  <Badge value={a.mealPreference} />
-                ) : (
-                  <span className="text-xs text-slate-400">—</span>
-                )
-              ),
-            },
-            {
-              header: "Registered",
-              cell: (a) => (
-                <span className="text-xs text-slate-500">{fmtDate(a.createdAt)}</span>
-              ),
-            },
-            {
-              header: "Actions",
-              cell: (a) => (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    className="btn py-1 px-2.5 text-xs font-medium"
-                    onClick={() => openDetails(a)}
-                    title="View details & scan history"
-                  >
-                    View
-                  </button>
-
-                  <button
-                    className="btn py-1 px-2 text-xs"
-                    onClick={() => openEdit(a)}
-                    aria-label={`Edit ${a.name}`}
-                    title="Edit attendee profile"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-
-                  <button
-                    className="btn py-1 px-2 text-xs text-red-600 hover:bg-red-50"
-                    onClick={() => handleDelete(a)}
-                    disabled={deletingId === a.id}
-                    aria-label={`Delete ${a.name}`}
-                    title="Delete attendee (only if no check-in history)"
-                  >
-                    {deletingId === a.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                </div>
-              ),
-            },
-          ]}
+      {/* Restricted / Error state */}
+      {!canView || forbiddenError ? (
+        <AccessDenied
+          sectionName="Attendees Directory"
+          message={
+            forbiddenError ||
+            "Viewing the attendees list requires the attendees:view permission."
+          }
+          showFallbackAction={!canCreate && !canExport}
         />
+      ) : (
+        <>
+          {error && (
+            <div className="flex items-center gap-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 p-4 text-sm text-rose-200 backdrop-blur-md">
+              <AlertCircle className="h-5 w-5 shrink-0 text-rose-400" />
+              <span>{error}</span>
+            </div>
+          )}
 
-        {/* Pagination */}
-        <div className="flex flex-wrap items-center justify-between border-t border-slate-200 px-4 py-3 text-sm text-slate-500">
-          <div>
-            Showing <span className="font-medium text-slate-900">{total > 0 ? (page - 1) * pageSize + 1 : 0}</span> to{" "}
-            <span className="font-medium text-slate-900">{Math.min(page * pageSize, total)}</span> of{" "}
-            <span className="font-medium text-slate-900">{total}</span> attendees
-          </div>
+          {/* Attendees Table */}
+          <div className="card overflow-hidden">
+            <Table
+              loading={loading}
+              rows={attendees}
+              rowKey={(a) => a.id}
+              showSearch={false}
+              showExport={false}
+              showCount={false}
+              empty="No attendees found matching your criteria."
+              cols={[
+                {
+                  header: "Order ID / Barcode",
+                  cell: (a) => (
+                    <div>
+                      <code className="rounded-lg border border-white/[0.08] bg-white/[0.06] px-2 py-0.5 text-xs font-mono font-semibold text-zinc-100">
+                        {a.orderId}
+                      </code>
+                    </div>
+                  ),
+                },
+                {
+                  header: "Full Name & Company",
+                  cell: (a) => (
+                    <div>
+                      <div className="font-semibold text-zinc-100">{a.name}</div>
+                      {a.company ? <div className="text-xs text-zinc-400">{a.company}</div> : null}
+                    </div>
+                  ),
+                },
+                {
+                  header: "Contact & Email",
+                  cell: (a) => (
+                    <div className="text-xs">
+                      {a.contactNo ? <div className="text-zinc-200">{a.contactNo}</div> : null}
+                      {a.email ? <div className="text-zinc-400">{a.email}</div> : null}
+                      {!a.contactNo && !a.email ? <span className="text-zinc-500">—</span> : null}
+                    </div>
+                  ),
+                },
+                {
+                  header: "Type",
+                  cell: (a) => (
+                    a.registrationType ? (
+                      <span className="inline-flex rounded-full border border-white/[0.08] bg-white/[0.06] px-2.5 py-0.5 text-xs font-medium text-zinc-200">
+                        {a.registrationType}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-zinc-500">—</span>
+                    )
+                  ),
+                },
+                {
+                  header: "Meal",
+                  cell: (a) => (
+                    a.mealPreference ? (
+                      <Badge value={a.mealPreference} />
+                    ) : (
+                      <span className="text-xs text-zinc-500">—</span>
+                    )
+                  ),
+                },
+                {
+                  header: "Registered",
+                  cell: (a) => (
+                    <span className="text-xs text-zinc-400">{fmtDate(a.createdAt)}</span>
+                  ),
+                },
+                {
+                  header: "Actions",
+                  cell: (a) => (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        className="btn py-1 px-2.5 text-xs font-medium"
+                        onClick={() => openDetails(a)}
+                        title="View details & scan history"
+                      >
+                        View
+                      </button>
 
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-1.5 text-xs">
-              Rows:
-              <select
-                className="input !w-auto !py-1 text-xs"
-                value={pageSize}
-                onChange={(e) => {
-                  setPageSize(Number(e.target.value));
-                  setPage(1);
-                }}
-              >
-                {[10, 25, 50, 100].map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </select>
-            </label>
+                      {canUpdate && (
+                        <button
+                          className="btn py-1 px-2 text-xs"
+                          onClick={() => openEdit(a)}
+                          aria-label={`Edit ${a.name}`}
+                          title="Edit attendee profile"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
 
-            <div className="flex gap-1.5">
-              <button
-                className="btn py-1 px-3 text-xs"
-                disabled={page <= 1 || loading}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                Previous
-              </button>
-              <button
-                className="btn py-1 px-3 text-xs"
-                disabled={page >= totalPages || loading}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                Next
-              </button>
+                      {canDelete && (
+                        <button
+                          className="btn py-1 px-2 text-xs border-rose-500/20 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                          onClick={() => handleDelete(a)}
+                          disabled={deletingId === a.id}
+                          aria-label={`Delete ${a.name}`}
+                          title="Delete attendee (only if no check-in history)"
+                        >
+                          {deletingId === a.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  ),
+                },
+              ]}
+            />
+
+            {/* Pagination */}
+            <div className="flex flex-wrap items-center justify-between border-t border-white/[0.07] px-4 py-3 text-sm text-zinc-400">
+              <div>
+                Showing <span className="font-medium text-zinc-100">{total > 0 ? (page - 1) * pageSize + 1 : 0}</span> to{" "}
+                <span className="font-medium text-zinc-100">{Math.min(page * pageSize, total)}</span> of{" "}
+                <span className="font-medium text-zinc-100">{total}</span> attendees
+              </div>
+
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-1.5 text-xs">
+                  Rows:
+                  <select
+                    className="input !w-auto !py-1 text-xs"
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setPage(1);
+                    }}
+                  >
+                    {[10, 25, 50, 100].map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="flex gap-1.5">
+                  <button
+                    className="btn py-1 px-3 text-xs"
+                    disabled={page <= 1 || loading}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    className="btn py-1 px-3 text-xs"
+                    disabled={page >= totalPages || loading}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+        </>
+      )}
 
       {/* ---------------------------------------------------- */}
       {/* ADD ATTENDEE MODAL                                   */}
@@ -556,13 +611,9 @@ export default function AttendeesPage() {
           wide
         >
           <form onSubmit={handleCreateSubmit} className="space-y-4">
-            <p className="text-xs text-slate-500">
-              Create an individual attendee. The Order ID serves as the unique ticket / barcode value scanned at check-in counters.
-            </p>
-
             {createError && (
-              <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+              <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-sm text-rose-200">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
                 <span>{createError}</span>
               </div>
             )}
@@ -678,7 +729,7 @@ export default function AttendeesPage() {
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <div className="mt-5 flex justify-end gap-2 border-t border-white/[0.08] pt-4">
               <button
                 type="button"
                 className="btn"
@@ -718,8 +769,8 @@ export default function AttendeesPage() {
         >
           <form onSubmit={handleEditSubmit} className="space-y-4">
             {editError && (
-              <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+              <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-sm text-rose-200">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
                 <span>{editError}</span>
               </div>
             )}
@@ -837,7 +888,7 @@ export default function AttendeesPage() {
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <div className="mt-5 flex justify-end gap-2 border-t border-white/[0.08] pt-4">
               <button
                 type="button"
                 className="btn"
@@ -872,32 +923,32 @@ export default function AttendeesPage() {
         >
           <div className="space-y-5">
             {/* Tabs */}
-            <div className="flex border-b border-slate-200">
+            <div className="flex border-b border-white/[0.08]">
               <button
-                className={`py-2 px-4 text-xs font-medium border-b-2 -mb-px ${
+                className={`py-2 px-4 text-xs font-medium border-b-2 -mb-px transition-colors ${
                   detailTab === "overview"
-                    ? "border-indigo-600 text-indigo-600 font-semibold"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
+                    ? "border-[#9ef587] text-[#9ef587] font-semibold"
+                    : "border-transparent text-zinc-400 hover:text-zinc-200"
                 }`}
                 onClick={() => setDetailTab("overview")}
               >
                 Attendee Profile
               </button>
               <button
-                className={`py-2 px-4 text-xs font-medium border-b-2 -mb-px ${
+                className={`py-2 px-4 text-xs font-medium border-b-2 -mb-px transition-colors ${
                   detailTab === "entries"
-                    ? "border-indigo-600 text-indigo-600 font-semibold"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
+                    ? "border-[#9ef587] text-[#9ef587] font-semibold"
+                    : "border-transparent text-zinc-400 hover:text-zinc-200"
                 }`}
                 onClick={() => setDetailTab("entries")}
               >
                 Accepted Scans ({detailData?.entryStats?.totalEntries ?? 0})
               </button>
               <button
-                className={`py-2 px-4 text-xs font-medium border-b-2 -mb-px ${
+                className={`py-2 px-4 text-xs font-medium border-b-2 -mb-px transition-colors ${
                   detailTab === "rejected"
-                    ? "border-indigo-600 text-indigo-600 font-semibold"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
+                    ? "border-[#9ef587] text-[#9ef587] font-semibold"
+                    : "border-transparent text-zinc-400 hover:text-zinc-200"
                 }`}
                 onClick={() => setDetailTab("rejected")}
               >
@@ -906,9 +957,7 @@ export default function AttendeesPage() {
             </div>
 
             {detailLoading ? (
-              <div className="flex h-36 items-center justify-center">
-                <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
-              </div>
+              <BrandLoader compact label="Loading attendee activity..." />
             ) : detailTab === "overview" ? (
               <div className="space-y-4">
                 <Detail
@@ -921,37 +970,31 @@ export default function AttendeesPage() {
                     ["Registration Type", selectedAttendee.registrationType || "Standard"],
                     ["Meal Preference", selectedAttendee.mealPreference ? <Badge key="m" value={selectedAttendee.mealPreference} /> : "—"],
                     ["Registered On", fmtDate(selectedAttendee.createdAt)],
-                    ["UUID", <span key="u" className="font-mono text-xs text-slate-500">{selectedAttendee.id}</span>],
+                    ["UUID", <span key="u" className="font-mono text-xs text-zinc-400">{selectedAttendee.id}</span>],
                   ]}
                 />
 
                 {/* Entry Statistics */}
-                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                     Check-in Statistics
                   </h4>
-                  <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div>
-                      <span className="text-xs text-slate-400">Total Entries</span>
-                      <p className="text-xl font-bold text-slate-900">
+                      <span className="text-xs text-zinc-500">Total Entries</span>
+                      <p className="text-xl font-bold text-white tabular-nums">
                         {detailData?.entryStats?.totalEntries ?? 0}
                       </p>
                     </div>
                     <div>
-                      <span className="text-xs text-slate-400">Day 1 Entries</span>
-                      <p className="text-xl font-bold text-slate-900">
-                        {detailData?.entryStats?.day1Entries ?? 0}
+                      <span className="text-xs text-zinc-500">First Entry</span>
+                      <p className="text-xs font-medium text-zinc-200 mt-1">
+                        {detailData?.entryStats?.firstEntryAt ? fmtTime(detailData.entryStats.firstEntryAt) : "Never"}
                       </p>
                     </div>
                     <div>
-                      <span className="text-xs text-slate-400">Day 2 Entries</span>
-                      <p className="text-xl font-bold text-slate-900">
-                        {detailData?.entryStats?.day2Entries ?? 0}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-xs text-slate-400">Last Entry</span>
-                      <p className="text-xs font-medium text-slate-700">
+                      <span className="text-xs text-zinc-500">Last Entry</span>
+                      <p className="text-xs font-medium text-zinc-200 mt-1">
                         {detailData?.entryStats?.lastEntryAt ? fmtTime(detailData.entryStats.lastEntryAt) : "Never"}
                       </p>
                     </div>
@@ -960,14 +1003,26 @@ export default function AttendeesPage() {
               </div>
             ) : detailTab === "entries" ? (
               <div className="space-y-2">
-                <div className="max-h-64 overflow-y-auto rounded border border-slate-200">
+                <div className="max-h-72 overflow-y-auto rounded-2xl">
                   <Table
                     rows={detailData?.recentEntries || activityData?.entries?.items || []}
                     rowKey={(e) => e.id}
+                    collapsibleToolbar
+                    headerTitle={
+                      <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                        Accepted Scans
+                      </span>
+                    }
                     empty="No accepted entries recorded for this attendee."
                     cols={[
                       { header: "Time", cell: (e) => fmtTime(e.scannedAt) },
-                      { header: "Day", cell: (e) => (e.eventDay === "DAY_1" ? "Day 1" : "Day 2") },
+                      {
+                        header: "Event",
+                        cell: (e) =>
+                          e.eventName ||
+                          (e.eventId ? eventNameById.get(e.eventId) : undefined) ||
+                          "—",
+                      },
                       { header: "Counter", cell: (e) => e.counterId },
                       { header: "Device", cell: (e) => e.deviceId },
                       { header: "Operator", cell: (e) => e.operator },
@@ -977,10 +1032,16 @@ export default function AttendeesPage() {
               </div>
             ) : (
               <div className="space-y-2">
-                <div className="max-h-64 overflow-y-auto rounded border border-slate-200">
+                <div className="max-h-72 overflow-y-auto rounded-2xl">
                   <Table
                     rows={activityData?.rejectedAttempts || []}
                     rowKey={(a) => a.id}
+                    collapsibleToolbar
+                    headerTitle={
+                      <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                        Rejected Attempts
+                      </span>
+                    }
                     empty="No rejected attempts recorded for this attendee."
                     cols={[
                       { header: "Time", cell: (a) => fmtTime(a.attemptedAt) },

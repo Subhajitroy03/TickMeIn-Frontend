@@ -1,8 +1,9 @@
+import { normalizeAdminProfile } from "./permissions";
 import type { AdminUser } from "./types";
 
-const TOKEN_KEY = "kratu_admin_jwt_token";
-const EXPIRES_AT_KEY = "kratu_admin_token_expires_at";
-const PROFILE_KEY = "kratu_admin_profile";
+const TOKEN_KEY = "tickmein_admin_jwt_token";
+const EXPIRES_AT_KEY = "tickmein_admin_token_expires_at";
+const PROFILE_KEY = "tickmein_admin_profile";
 
 // Handlers for unauthorized / expired token events
 type UnauthorizedHandler = () => void;
@@ -64,7 +65,18 @@ export function getStoredAdmin(): AdminUser | null {
   const raw = localStorage.getItem(PROFILE_KEY) || sessionStorage.getItem(PROFILE_KEY);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as AdminUser;
+    return normalizeAdminProfile(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+export function getStoredRawAdmin(): unknown {
+  if (typeof window === "undefined") return null;
+  const raw = localStorage.getItem(PROFILE_KEY) || sessionStorage.getItem(PROFILE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
   } catch {
     return null;
   }
@@ -73,16 +85,30 @@ export function getStoredAdmin(): AdminUser | null {
 export function setStoredAuth(token: string, expiresAt: string, admin: AdminUser): void {
   if (typeof window === "undefined") return;
   try {
+    const normalized = normalizeAdminProfile(admin) || admin;
+    const serialized = JSON.stringify(normalized);
     localStorage.setItem(TOKEN_KEY, token);
     localStorage.setItem(EXPIRES_AT_KEY, expiresAt);
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(admin));
+    localStorage.setItem(PROFILE_KEY, serialized);
 
     // Also mirror to sessionStorage for session continuity
     sessionStorage.setItem(TOKEN_KEY, token);
     sessionStorage.setItem(EXPIRES_AT_KEY, expiresAt);
-    sessionStorage.setItem(PROFILE_KEY, JSON.stringify(admin));
+    sessionStorage.setItem(PROFILE_KEY, serialized);
   } catch (e) {
     console.error("Failed to store auth data", e);
+  }
+}
+
+export function updateStoredAdmin(admin: AdminUser): void {
+  if (typeof window === "undefined") return;
+  try {
+    const normalized = normalizeAdminProfile(admin) || admin;
+    const serialized = JSON.stringify(normalized);
+    localStorage.setItem(PROFILE_KEY, serialized);
+    sessionStorage.setItem(PROFILE_KEY, serialized);
+  } catch (e) {
+    console.error("Failed to update stored admin profile", e);
   }
 }
 
@@ -96,7 +122,6 @@ export function clearStoredAuth(): void {
     sessionStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(EXPIRES_AT_KEY);
     sessionStorage.removeItem(PROFILE_KEY);
-    sessionStorage.removeItem("kratu-admin-auth"); // legacy cleanup
   } catch (e) {
     console.error("Failed to clear auth data", e);
   }

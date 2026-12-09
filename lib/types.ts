@@ -1,24 +1,70 @@
 export type EventStatus = "ACTIVE" | "INACTIVE";
-export type EventDay = 1 | 2;
-export type AssignedEventDay = "DAY_1" | "DAY_2";
 export type MealPreference = "VEG" | "NON_VEG";
 
 export interface ApiEvent {
   id: string;
   eventName: string;
-  day1Date: string; // YYYY-MM-DD
-  day2Date: string; // YYYY-MM-DD
+  eventDate: string; // YYYY-MM-DD
   timezone: string;
   status: EventStatus;
   createdAt: string;
   updatedAt: string;
+  day1Date?: string;
+  day2Date?: string;
+}
+
+export interface ApiPermission {
+  id: string;
+  section: string;
+  action: string;
+  label: string;
+  description?: string | null;
+}
+
+export interface AdminRoleSummary {
+  id: string;
+  name: string;
+  description?: string | null;
+  isSystem?: boolean;
+  isSystemRole?: boolean;
+  permissions?: Array<ApiPermission | string>;
+}
+
+export interface ApiRole {
+  id: string;
+  name: string;
+  description?: string | null;
+  isSystem?: boolean;
+  isSystemRole?: boolean;
+  permissions?: Array<ApiPermission | string>;
+  permissionIds?: string[];
+  userCount?: number;
+  _count?: {
+    users?: number;
+  };
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateRoleInput {
+  name: string;
+  description?: string | null;
+  permissionIds?: string[];
+}
+
+export interface UpdateRoleInput {
+  name?: string;
+  description?: string | null;
+  permissionIds?: string[];
 }
 
 export interface AdminUser {
   id?: string;
-  email?: string;
-  loginId?: string;
-  role?: "admin" | "moderator" | string;
+  email: string;
+  isRootAdmin?: boolean;
+  roleId?: string | null;
+  role?: AdminRoleSummary | null;
+  permissions?: string[];
   createdAt?: string;
   updatedAt?: string;
 }
@@ -27,47 +73,40 @@ export interface LoginResponseData {
   token: string;
   tokenType: string;
   expiresAt: string;
-  admin?: AdminUser;
-  moderator?: {
-    id: string;
-    loginId?: string;
-    email?: string;
-    role: string;
-  };
+  admin: AdminUser;
 }
 
-export interface ApiModerator {
+export interface ApiAdminUser {
   id: string;
-  loginId?: string;
-  email?: string;
-  role: "moderator" | string;
+  email: string;
+  roleId?: string;
+  role?: AdminRoleSummary | null;
+  permissions?: string[];
   createdAt: string;
   updatedAt: string;
 }
 
-export interface CreateModeratorInput {
-  loginId?: string;
-  email?: string;
+export interface CreateAdminUserInput {
+  email: string;
   password: string;
+  roleId: string;
 }
 
-export interface UpdateModeratorInput {
-  loginId?: string;
+export interface UpdateAdminUserInput {
   email?: string;
   password?: string;
+  roleId?: string;
 }
 
 export interface CreateEventInput {
   eventName: string;
-  day1Date: string;
-  day2Date: string;
+  eventDate: string;
   timezone?: string;
 }
 
 export interface UpdateEventInput {
   eventName?: string;
-  day1Date?: string;
-  day2Date?: string;
+  eventDate?: string;
   timezone?: string;
 }
 
@@ -93,7 +132,6 @@ export interface ApiCounter {
   assignedOperator: string;
   isEnabled: boolean;
   liveStatus: "ACTIVE" | "INACTIVE";
-  assignedEventDays: AssignedEventDay[];
   allowMultipleSessions: boolean;
   createdAt: string;
   updatedAt: string;
@@ -140,7 +178,6 @@ export interface CreateCounterInput {
   loginId: string;
   password: string;
   assignedOperator: string;
-  assignedEventDays?: AssignedEventDay[];
   isEnabled?: boolean;
   allowMultipleSessions?: boolean;
 }
@@ -150,7 +187,6 @@ export interface UpdateCounterInput {
   deviceId?: string;
   loginId?: string;
   assignedOperator?: string;
-  assignedEventDays?: AssignedEventDay[];
   allowMultipleSessions?: boolean;
 }
 
@@ -170,7 +206,8 @@ export interface CounterSessionItem {
 export interface CounterEntryItem {
   id: string;
   attendeeId?: string;
-  eventDay: string;
+  eventId?: string;
+  eventName?: string;
   orderId?: string;
   attendeeName?: string;
   counterId: string;
@@ -186,7 +223,8 @@ export interface CounterAttemptItem {
   rejectionReason?: string | null;
   submittedOrderId?: string;
   attendeeId?: string;
-  eventDay: string;
+  eventId?: string | null;
+  eventName?: string | null;
   eventStatusAtAttempt?: string;
   counterId: string;
   deviceId: string;
@@ -230,8 +268,8 @@ export interface ApiAttendee {
 
 export interface AttendeeEntryStats {
   totalEntries: number;
-  day1Entries: number;
-  day2Entries: number;
+  day1Entries?: number;
+  day2Entries?: number;
   firstEntryAt?: string | null;
   lastEntryAt?: string | null;
 }
@@ -239,7 +277,8 @@ export interface AttendeeEntryStats {
 export interface AttendeeRecentEntry {
   id: string;
   attendeeId: string;
-  eventDay: string;
+  eventId?: string;
+  eventName?: string;
   orderId: string;
   attendeeName: string;
   counterId: string;
@@ -260,7 +299,8 @@ export interface AttendeeActivityRejectedAttempt {
   rejectionReason?: string | null;
   submittedOrderId: string;
   attendeeId?: string | null;
-  eventDay?: string | null;
+  eventId?: string | null;
+  eventName?: string | null;
   eventStatusAtAttempt?: string | null;
   counterId: string;
   deviceId: string;
@@ -390,7 +430,8 @@ export interface CheckInEntryItem {
   status?: string | null;
   contactNo?: string | null;
   email?: string | null;
-  eventDay: "DAY_1" | "DAY_2" | string;
+  eventId?: string | null;
+  eventName?: string | null;
   counterId: string;
   deviceId: string;
   operator: string;
@@ -400,13 +441,13 @@ export interface CheckInEntryItem {
 export interface ListCheckInEntriesParams {
   page?: number;
   pageSize?: number;
-  eventDay?: "DAY_1" | "DAY_2" | string;
+  eventId?: string;
   counterId?: string;
   operator?: string;
   orderId?: string;
   from?: string;
   to?: string;
-  sortBy?: "scannedAt" | "orderId" | "name" | "eventDay" | "counterId" | "operator";
+  sortBy?: "scannedAt" | "orderId" | "name" | "counterId" | "operator";
   sortOrder?: "asc" | "desc";
   format?: "json" | "csv" | "xlsx";
 }
@@ -435,7 +476,8 @@ export interface ScanAttemptItem {
   status: string; // e.g. INVALID_CODE, EVENT_INACTIVE, COUNTER_INACTIVE, RATE_LIMITED, DUPLICATE, etc.
   rejectionReason?: string | null;
   eventStatusAtAttempt?: string | null;
-  eventDay?: "DAY_1" | "DAY_2" | string | null;
+  eventId?: string | null;
+  eventName?: string | null;
   counterId: string;
   deviceId: string;
   operator: string;
@@ -448,7 +490,7 @@ export interface ListScanAttemptsParams {
   pageSize?: number;
   result?: "ACCEPTED" | "REJECTED";
   status?: string;
-  eventDay?: "DAY_1" | "DAY_2" | string;
+  eventId?: string;
   counterId?: string;
   operator?: string;
   orderId?: string;
@@ -476,12 +518,13 @@ export interface ListScanAttemptsResponse {
 export interface ReportSummaryEvent {
   id: string;
   eventName: string;
-  day1Date: string;
-  day2Date: string;
+  eventDate: string;
   timezone: string;
   status: "ACTIVE" | "INACTIVE" | string;
   createdAt: string;
   updatedAt: string;
+  day1Date?: string;
+  day2Date?: string;
 }
 
 export interface ReportSummaryCountersWise {
@@ -492,25 +535,21 @@ export interface ReportSummaryCountersWise {
   isEnabled: boolean;
   liveStatus: "ACTIVE" | "INACTIVE" | string;
   entries: number;
-  day1Entries: number;
-  day2Entries: number;
   uniqueAttendees: number;
   rejectedAttempts: number;
   lastEntryAt?: string | null;
 }
 
 export interface ReportSummaryData {
-  event: ReportSummaryEvent;
-  filter: {
-    eventDay?: "DAY_1" | "DAY_2" | string | null;
+  event: ReportSummaryEvent | null;
+  filter?: {
+    eventId?: string | null;
   };
   attendees: {
     totalRegistered: number;
   };
   entries: {
     total: number;
-    day1: number;
-    day2: number;
     uniqueAttendees: number;
   };
   attempts: {
@@ -534,7 +573,8 @@ export interface ReportSummaryData {
 export interface ReportRecentActivityItem {
   id: string;
   attendeeId?: string | null;
-  eventDay?: string | null;
+  eventId?: string | null;
+  eventName?: string | null;
   orderId: string;
   attendeeName: string;
   counterId: string;
@@ -547,7 +587,8 @@ export interface ReportRecentInvalidAttemptItem {
   id: string;
   submittedOrderId: string;
   attendeeName?: string | null;
-  eventDay?: string | null;
+  eventId?: string | null;
+  eventName?: string | null;
   status: string;
   rejectionReason?: string | null;
   counterId: string;
@@ -564,8 +605,6 @@ export interface ConsolidatedAttendeeItem {
   mealPreference?: string | null;
   contactNo?: string | null;
   email?: string | null;
-  day1Entries: number;
-  day2Entries: number;
   totalEntries: number;
   firstEntryAt?: string | null;
   lastEntryAt?: string | null;
@@ -574,7 +613,7 @@ export interface ConsolidatedAttendeeItem {
 export interface ListConsolidatedParams {
   page?: number;
   pageSize?: number;
-  eventDay?: "DAY_1" | "DAY_2" | string;
+  eventId?: string;
   orderId?: string;
   from?: string;
   to?: string;
@@ -601,15 +640,13 @@ export interface CounterReportItem {
   isEnabled: boolean;
   liveStatus: "ACTIVE" | "INACTIVE" | string;
   entries: number;
-  day1Entries: number;
-  day2Entries: number;
   uniqueAttendees: number;
   rejectedAttempts: number;
   lastEntryAt?: string | null;
 }
 
 export interface CounterReportParams {
-  eventDay?: "DAY_1" | "DAY_2" | string;
+  eventId?: string;
   from?: string;
   to?: string;
   format?: "json" | "csv" | "xlsx";
@@ -618,8 +655,6 @@ export interface CounterReportParams {
 export interface OperatorReportItem {
   operator: string;
   entries: number;
-  day1Entries: number;
-  day2Entries: number;
   uniqueAttendees: number;
   countersUsed: number;
   firstEntryAt?: string | null;
@@ -627,7 +662,7 @@ export interface OperatorReportItem {
 }
 
 export interface OperatorReportParams {
-  eventDay?: "DAY_1" | "DAY_2" | string;
+  eventId?: string;
   from?: string;
   to?: string;
   format?: "json" | "csv" | "xlsx";
@@ -639,7 +674,8 @@ export interface RecentActivityReportItem {
   status: string;
   submittedOrderId: string;
   rejectionReason?: string | null;
-  eventDay?: string | null;
+  eventId?: string | null;
+  eventName?: string | null;
   counterIdentifierSnapshot?: string | null;
   deviceIdSnapshot?: string | null;
   operatorNameSnapshot?: string | null;
@@ -654,13 +690,11 @@ export interface Counter {
   operator: string;
   status: "Active" | "Inactive";
   lastActive: string;
-  days: EventDay[];
   uuid?: string;
   counterId?: string;
   assignedOperator?: string;
   isEnabled?: boolean;
   liveStatus?: "ACTIVE" | "INACTIVE";
-  assignedEventDays?: AssignedEventDay[];
   allowMultipleSessions?: boolean;
   activeSessions?: number;
 }
@@ -669,13 +703,12 @@ export interface Attendee { id: string; name: string; email: string; barcode: st
 export interface AttendeeWithStats extends Attendee { entryCount: number; lastEntry: string | null; }
 export interface Operator { id: string; name: string; }
 export interface Entry {
-  id: string; attendeeId: string | null; attendeeName: string | null; barcode: string; day: EventDay;
+  id: string; attendeeId: string | null; attendeeName: string | null; barcode: string;
   counterId: string; operator: string; timestamp: string; status: "Accepted" | "Invalid"; reason?: string;
 }
 export interface EventSettings {
   name: string;
-  start: string;
-  end: string;
+  eventDate: string;
   timezone: string;
   barcode: string;
   status: EventStatus;

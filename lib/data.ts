@@ -1,8 +1,11 @@
-import type { Attendee, AttendeeWithStats, Counter, Entry, EventDay, EventSettings, Operator } from "./types";
+import type { Attendee, AttendeeWithStats, Counter, Entry, EventSettings, Operator } from "./types";
+
+type EventDay = 1 | 2;
+type DemoCounter = Counter & { days: EventDay[] };
 
 export const TOTAL_REGISTERED = 250;
 export const defaultSettings: EventSettings = {
-  name: "KRATU Event 2026", start: "2026-11-20", end: "2026-11-21",
+  name: "KRATU Event 2026", eventDate: "2026-11-20",
   timezone: "Asia/Kolkata", barcode: "CODE_128", status: "ACTIVE",
 };
 
@@ -48,7 +51,7 @@ export const operators: Operator[] = ["Ananya Mehta","Ravi Krishnan","Deepa Namb
   .map((name, i) => ({ id: `OP-${i + 1}`, name }));
 
 const rc = rng(7);
-export const counters: Counter[] = Array.from({ length: 20 }, (_, i) => {
+export const counters: DemoCounter[] = Array.from({ length: 20 }, (_, i) => {
   const n = p(i + 1), inactive = i === 6 || i === 15;
   const days: EventDay[] = i % 5 === 4 ? [1] : i % 5 === 3 ? [2] : [1, 2];
   const h = 9 + Math.floor(rc() * 9), m = Math.floor(rc() * 60);
@@ -65,9 +68,9 @@ function buildEntries(): Entry[] {
   const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
   const live = counters.filter((c) => c.status === "Active");
   const raw: Omit<Entry, "id">[] = [];
-  const mk = (day: EventDay, a: Attendee | null, c: Counter, barcode: string, status: Entry["status"], reason?: string) => {
+  const mk = (day: EventDay, a: Attendee | null, c: DemoCounter, barcode: string, status: Entry["status"], reason?: string) => {
     const ts = `2026-11-${day === 1 ? 20 : 21}T${p(9 + Math.floor(r() * 9))}:${p(Math.floor(r() * 60))}:${p(Math.floor(r() * 60))}+05:30`;
-    raw.push({ attendeeId: a?.id ?? null, attendeeName: a?.name ?? null, barcode, day, counterId: c.id, operator: c.operator, timestamp: ts, status, reason });
+    raw.push({ attendeeId: a?.id ?? null, attendeeName: a?.name ?? null, barcode, counterId: c.id, operator: c.operator, timestamp: ts, status, reason });
   };
   for (let n = 0; n < 150; n++) {
     const day: EventDay = n < 80 ? 1 : 2;

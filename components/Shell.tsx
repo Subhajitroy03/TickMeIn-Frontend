@@ -1,132 +1,199 @@
 "use client";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { BarChart3, CalendarDays, LayoutDashboard, LogOut, Menu, MonitorSmartphone, ScanBarcode, Settings, ShieldCheck, Upload, Users, X } from "lucide-react";
+import { useState, type ComponentType } from "react";
+import {
+  BarChart3,
+  CalendarDays,
+  CheckCircle2,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  MonitorSmartphone,
+  ScanBarcode,
+  Settings,
+  ShieldCheck,
+  Upload,
+  Users,
+  X,
+} from "lucide-react";
 import { useApp } from "./AppProvider";
 import { fmtDate } from "@/lib/format";
+import {
+  getAdminRoleDisplayName,
+  getDefaultAllowedRoute,
+  hasAnyPermission,
+  hasPermission,
+  NAV_SECTIONS,
+} from "@/lib/permissions";
 
-const nav = [
-  { href: "/", label: "Overview", icon: LayoutDashboard },
-  { href: "/attendees", label: "Attendees", icon: Users },
-  { href: "/import", label: "Import Attendees", icon: Upload },
-  { href: "/counters", label: "Counters & Devices", icon: MonitorSmartphone },
-  { href: "/scans", label: "Scan Records", icon: ScanBarcode },
-  { href: "/reports", label: "Reports", icon: BarChart3 },
-  { href: "/account-roles", label: "Account Roles", icon: ShieldCheck },
-  { href: "/settings", label: "Event Settings", icon: Settings },
-];
+const NAV_ICONS: Record<string, ComponentType<{ className?: string }>> = {
+  "/": LayoutDashboard,
+  "/attendees": Users,
+  "/import": Upload,
+  "/counters": MonitorSmartphone,
+  "/scans": ScanBarcode,
+  "/reports": BarChart3,
+  "/account-roles": ShieldCheck,
+  "/settings": Settings,
+};
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
-  const { event, settings, admin, logout } = useApp();
+  const { event, admin, logout } = useApp();
 
-  const isModerator = admin?.role?.toLowerCase() === "moderator";
-  const allowedModeratorHrefs = ["/", "/attendees", "/scans"];
-  const navItems = isModerator
-    ? nav.filter((n) => allowedModeratorHrefs.includes(n.href))
-    : nav;
+  const navItems = NAV_SECTIONS.filter((item) =>
+    hasAnyPermission(admin, item.requiredAny)
+  ).map((item) => ({
+    ...item,
+    icon: NAV_ICONS[item.href] || LayoutDashboard,
+  }));
 
-  const current = navItems.find((n) => (n.href === "/" ? path === "/" : path.startsWith(n.href))) ?? navItems[0];
+  const current =
+    navItems.find((n) =>
+      n.href === "/" ? path === "/" : path.startsWith(n.href)
+    ) ??
+    navItems[0] ?? {
+      href: "",
+      label: "Access Denied",
+      icon: ShieldCheck,
+    };
 
-  const adminIdentifier = admin?.email || admin?.loginId || "admin@example.com";
-  const adminEmail = adminIdentifier;
-  const adminRole = admin?.role === "moderator"
-    ? "Moderator"
-    : admin?.role === "admin"
-      ? "Event Administrator"
-      : (admin?.role || "Administrator");
+  const defaultRoute = getDefaultAllowedRoute(admin);
+  const adminIdentifier = admin?.email || "Account";
+  const adminRole = getAdminRoleDisplayName(admin);
   const initials = adminIdentifier.slice(0, 2).toUpperCase();
-  const eventDisplayName = event?.eventName || settings.name || "Event";
+  const canViewEvents = hasPermission(admin, "events:view");
+  const eventDisplayName = canViewEvents
+    ? event?.eventName || "No Active Event"
+    : "TickmeIn";
 
   const sidebar = (
-    <div className="flex h-full flex-col">
-      <div className="border-b border-slate-200 px-5 py-4">
-        <a
-          href="https://www.kratu.studio"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-2 transition-opacity hover:opacity-80"
-          title="Visit Kratu Studio"
+    <div className="flex h-full flex-col bg-gradient-to-b from-[#0e1a12] via-[#09110c] to-[#060a07]">
+      <div className="border-b border-white/[0.07] px-5 py-4">
+        <Link
+          href={defaultRoute}
+          className="flex items-center gap-2.5 transition-opacity hover:opacity-85"
         >
-          <Image
-            src="/logo.png"
-            alt="goopass"
-            width={32}
-            height={32}
-            className="h-8 w-8 object-contain shrink-0"
-          />
-          <Image
-            src="/text.png"
-            alt="goopass"
-            width={100}
-            height={32}
-            className="h-7 w-auto object-contain"
-            priority
-          />
-        </a>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#a6f88e] to-[#4ade80] text-[#07130a] shadow-[0_0_20px_rgba(158,245,135,0.28)]">
+            <CheckCircle2 className="h-5 w-5" />
+          </div>
+          <span className="text-lg font-bold tracking-tight text-white">TickmeIn</span>
+        </Link>
       </div>
-      <nav className="flex-1 space-y-0.5 p-3" aria-label="Main">
+      <nav className="flex-1 space-y-1 p-3" aria-label="Main">
         {navItems.map(({ href, label, icon: Icon }) => {
           const active = href === current.href;
           return (
-            <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={active ? "page" : undefined}
-              className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium ${active ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-100"}`}>
-              <Icon className="h-4 w-4" />{label}
-            </Link>);
+            <Link
+              key={href}
+              href={href}
+              prefetch
+              onClick={() => setOpen(false)}
+              aria-current={active ? "page" : undefined}
+              className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150 ${
+                active
+                  ? "bg-gradient-to-r from-[#a6f88e] to-[#8ae972] text-[#07130a] font-semibold shadow-[0_4px_20px_rgba(158,245,135,0.24),inset_0_1px_0_rgba(255,255,255,0.45)]"
+                  : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+            </Link>
+          );
         })}
       </nav>
-      <div className="border-t border-slate-200 p-3">
-        <div className="flex items-center gap-3 px-2 py-2">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white">{initials}</div>
+      <div className="border-t border-white/[0.07] p-3">
+        <div className="flex items-center gap-3 rounded-xl bg-white/[0.03] border border-white/[0.05] px-3 py-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#9ef587]/25 to-emerald-500/20 text-xs font-semibold text-[#a6f88e] ring-1 ring-[#9ef587]/30">
+            {initials}
+          </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-medium text-slate-900" title={adminIdentifier}>{adminIdentifier}</div>
-            <div className="text-xs text-slate-500">{adminRole}</div>
+            <div className="truncate text-sm font-medium text-zinc-100" title={adminIdentifier}>
+              {adminIdentifier}
+            </div>
+            <div className="truncate text-xs text-zinc-400" title={adminRole}>
+              {adminRole}
+            </div>
           </div>
         </div>
-        <button className="btn mt-1 w-full justify-start text-red-600 hover:bg-red-50" onClick={logout}><LogOut className="h-4 w-4" />Log out</button>
+        <button
+          type="button"
+          className="btn mt-2.5 w-full justify-center py-2 !border-rose-500/35 !bg-gradient-to-r !from-rose-500/25 !to-red-500/20 font-medium !text-rose-100 shadow-[0_4px_14px_rgba(244,63,94,0.14),inset_0_1px_0_rgba(255,255,255,0.12)] hover:!border-rose-400/55 hover:!from-rose-500/35 hover:!to-red-500/30 hover:!text-white hover:shadow-[0_6px_20px_rgba(244,63,94,0.28)]"
+          onClick={logout}
+        >
+          <LogOut className="h-4 w-4 text-rose-300" />
+          <span>Log out</span>
+        </button>
       </div>
     </div>
   );
 
   return (
     <div className="min-h-screen">
-      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-slate-200 bg-white lg:block">{sidebar}</aside>
+      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-white/[0.07] lg:block">
+        {sidebar}
+      </aside>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-slate-900/40" onClick={() => setOpen(false)} />
-          <aside className="relative h-full w-64 bg-white shadow-xl">
-            <button className="absolute right-2 top-3 rounded p-1 text-slate-500 hover:bg-slate-100" onClick={() => setOpen(false)} aria-label="Close menu"><X className="h-4 w-4" /></button>
+          <div
+            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={() => setOpen(false)}
+          />
+          <aside className="relative h-full w-64 border-r border-white/10 shadow-2xl">
+            <button
+              className="absolute right-2 top-3 z-10 rounded-lg p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-white"
+              onClick={() => setOpen(false)}
+              aria-label="Close menu"
+            >
+              <X className="h-4 w-4" />
+            </button>
             {sidebar}
           </aside>
-        </div>)}
+        </div>
+      )}
       <div className="flex min-h-screen flex-col lg:pl-64">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/[0.07] bg-[#09110c]/80 px-4 py-3.5 backdrop-blur-xl sm:px-6">
           <div className="flex items-center gap-3">
-            <button className="rounded p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu className="h-5 w-5" /></button>
+            <button
+              className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-white lg:hidden"
+              onClick={() => setOpen(true)}
+              aria-label="Open menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
             <div>
-              <div className="text-xs text-slate-500">{eventDisplayName} / {current.label}</div>
-              <h1 className="text-lg font-semibold text-slate-900">{current.label}</h1>
+              <div className="text-xs text-zinc-400">
+                {eventDisplayName} / <span className="text-[#9ef587]">{current.label}</span>
+              </div>
+              <h1 className="text-lg font-semibold tracking-tight text-white">
+                {current.label}
+              </h1>
             </div>
           </div>
           <div className="flex items-center gap-4">
-            {event?.day1Date && event?.day2Date ? (
-              <div className="hidden items-center gap-2 text-sm text-slate-600 sm:flex">
-                <CalendarDays className="h-4 w-4 text-slate-400" />
-                {fmtDate(event.day1Date)} – {fmtDate(event.day2Date)}
-              </div>
-            ) : null}
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white" title={`${adminIdentifier} (${adminRole})`}>
+            {canViewEvents &&
+              (event?.eventDate ? (
+                <div className="hidden items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-[#b5f9a3] sm:flex">
+                  <CalendarDays className="h-3.5 w-3.5 text-[#9ef587]" />
+                  {fmtDate(event.eventDate)}
+                </div>
+              ) : (
+                <div className="hidden items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs font-medium text-zinc-400 sm:flex">
+                  <CalendarDays className="h-3.5 w-3.5 text-zinc-500" />
+                  No active event
+                </div>
+              ))}
+            <div
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#a6f88e] to-[#4ade80] text-xs font-bold text-[#07130a] shadow-[0_0_16px_rgba(158,245,135,0.25)]"
+              title={`${adminIdentifier} (${adminRole})`}
+            >
               {initials}
             </div>
           </div>
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
-        <footer className="border-t border-slate-200 bg-white py-4 px-4 text-center text-xs text-slate-500 sm:px-6">
-          <p>© 2026 Kratu Des-Tech LLP. All rights reserved. Unauthorized reproduction, distribution, or modification of any part of this application is prohibited without prior written permission.</p>
-        </footer>
       </div>
     </div>
   );

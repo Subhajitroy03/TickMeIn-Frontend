@@ -1,16 +1,21 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 import * as api from "@/lib/api";
+import { setStoredAuth } from "@/lib/auth";
+import {
+  getDefaultAllowedRoute,
+  hasRbacProfileShape,
+  normalizeAdminProfile,
+} from "@/lib/permissions";
 import type { AdminUser } from "@/lib/types";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { isAuthenticated, authReady, login, toast } = useApp();
+  const { isAuthenticated, authReady, admin, login, toast } = useApp();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -21,9 +26,9 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (authReady && isAuthenticated) {
-      router.replace("/");
+      router.replace(getDefaultAllowedRoute(admin));
     }
-  }, [authReady, isAuthenticated, router]);
+  }, [admin, authReady, isAuthenticated, router]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -49,17 +54,22 @@ export default function LoginPage() {
         password,
       });
 
-      const user: AdminUser = data.admin || (data.moderator ? {
-        id: data.moderator.id,
-        email: (data.moderator as { email?: string; loginId?: string }).email || data.moderator.loginId,
-        loginId: data.moderator.loginId,
-        role: data.moderator.role || "moderator",
-      } : { email: trimmedEmail, role: "admin" });
+      let user: AdminUser =
+        normalizeAdminProfile(data.admin) || {
+          email: trimmedEmail,
+          permissions: [],
+        };
+
+      if (!hasRbacProfileShape(data.admin)) {
+        setStoredAuth(data.token, data.expiresAt, user);
+        const me = await api.getAdminProfile().catch(() => null);
+        if (me) user = me;
+      }
 
       login(data.token, data.expiresAt, user);
-      const displayName = user.email || user.loginId || "Administrator";
+      const displayName = user.email || trimmedEmail;
       toast(`Welcome back, ${displayName}`, "success");
-      router.replace("/");
+      router.replace(getDefaultAllowedRoute(user));
     } catch (err: unknown) {
       if (err instanceof api.ApiError) {
         if (err.status === 401) {
@@ -91,68 +101,42 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center p-4">
-      {/* Background Graphic */}
-      <div className="absolute inset-0 -z-10 overflow-hidden">
-        <Image
-          src="/bg.png"
-          alt="Portal background"
-          fill
-          priority
-          sizes="100vw"
-          className="object-cover object-center"
-        />
-        {/* Subtle dark tint to provide contrast for the card & footer */}
-        <div className="absolute inset-0 bg-slate-950/25 backdrop-blur-[1px]" />
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden p-4">
+      {/* Ambient Dark Green Glossy Glows */}
+      <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+        <div className="absolute -left-24 -top-24 h-96 w-96 rounded-full bg-[#9ef587]/15 blur-3xl" />
+        <div className="absolute -bottom-32 -right-24 h-[28rem] w-[28rem] rounded-full bg-emerald-500/15 blur-3xl" />
       </div>
 
       <div className="w-full max-w-md py-8">
-        <div className="rounded-2xl border border-white/50 bg-white/95 p-7 shadow-2xl backdrop-blur-md sm:p-9">
+        <div className="rounded-3xl border border-white/[0.1] bg-gradient-to-br from-[#132018]/92 via-[#0c150f]/95 to-[#080d0a]/98 p-7 shadow-[0_24px_65px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl sm:p-9">
           {/* Brand Header */}
           <div className="mb-6 flex flex-col items-center text-center">
-            <a
-              href="https://www.kratu.studio"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-center gap-2.5 transition-opacity hover:opacity-80"
-              title="Visit Kratu Studio"
-            >
-              <Image
-                src="/logo.png"
-                alt="goopass"
-                width={44}
-                height={44}
-                className="h-11 w-11 object-contain shrink-0"
-              />
-              <Image
-                src="/text.png"
-                alt="goopass"
-                width={140}
-                height={44}
-                className="h-9 w-auto object-contain"
-                priority
-              />
-            </a>
-            <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <div className="flex items-center justify-center gap-2.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#a6f88e] to-[#4ade80] text-[#07130a] shadow-[0_0_24px_rgba(158,245,135,0.35)]">
+                <CheckCircle2 className="h-6 w-6" />
+              </div>
+              <span className="text-2xl font-extrabold tracking-tight text-white">TickmeIn</span>
+            </div>
+            <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
               Event Check-In Administration
             </p>
           </div>
 
-          <div className="mb-6 border-t border-slate-100 pt-5">
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">Sign In</h1>
-            <p className="mt-1 text-sm text-slate-500">Enter your credentials to access the admin portal.</p>
+          <div className="mb-6 border-t border-white/[0.08] pt-5 text-center">
+            <h1 className="text-xl font-bold tracking-tight text-white">Sign In</h1>
           </div>
 
           {errorMessage && (
             <div
-              className="mb-5 flex items-start gap-3 rounded-lg border border-red-200 bg-red-50/90 p-3.5 text-sm text-red-800"
+              className="mb-5 flex items-start gap-3 rounded-xl border border-rose-500/25 bg-rose-500/10 p-3.5 text-sm text-rose-200 backdrop-blur-md"
               role="alert"
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
               <div className="flex-1 space-y-1">
                 <p className="font-medium">{errorMessage}</p>
                 {errorDetails.length > 0 && (
-                  <ul className="list-inside list-disc text-xs text-red-700">
+                  <ul className="list-inside list-disc text-xs text-rose-300">
                     {errorDetails.map((detail, idx) => (
                       <li key={idx}>{detail}</li>
                     ))}
@@ -164,7 +148,7 @@ export default function LoginPage() {
 
           <form className="space-y-4" onSubmit={handleSubmit}>
             <div>
-              <label className="label font-medium text-slate-700" htmlFor="email">
+              <label className="label font-medium text-zinc-300" htmlFor="email">
                 Email Address
               </label>
               <input
@@ -181,7 +165,7 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label className="label font-medium text-slate-700" htmlFor="password">
+              <label className="label font-medium text-zinc-300" htmlFor="password">
                 Password
               </label>
               <div className="relative">
@@ -199,7 +183,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 focus:outline-none"
+                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-zinc-400 hover:text-zinc-200 focus:outline-none"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                   tabIndex={-1}
                 >
@@ -213,7 +197,7 @@ export default function LoginPage() {
             </div>
 
             <button
-              className="btn btn-primary w-full justify-center py-2.5 shadow-md hover:shadow-lg transition-all"
+              className="btn btn-primary w-full justify-center py-2.5"
               type="submit"
               disabled={submitting}
             >
@@ -231,10 +215,6 @@ export default function LoginPage() {
             </button>
           </form>
         </div>
-
-        <footer className="mt-6 text-center text-xs text-slate-200/90 drop-shadow">
-          <p>© 2026 Kratu Des-Tech LLP. All rights reserved. Unauthorized reproduction, distribution, or modification of any part of this application is prohibited without prior written permission.</p>
-        </footer>
       </div>
     </main>
   );
