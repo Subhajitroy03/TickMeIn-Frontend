@@ -38,11 +38,35 @@ import * as api from "@/lib/api";
 
 type Kind = "success" | "error" | "info";
 
+const SELECTED_EVENT_KEY = "tickmein_selected_event_id";
+
+function getStoredSelectedEventId(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return sessionStorage.getItem(SELECTED_EVENT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setStoredSelectedEventId(id: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (id) sessionStorage.setItem(SELECTED_EVENT_KEY, id);
+    else sessionStorage.removeItem(SELECTED_EVENT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface Ctx {
   // Events
   events: ApiEvent[];
   eventsLoading: boolean;
   event: ApiEvent | null;
+  selectedEventId: string | null;
+  selectedEvent: ApiEvent | null;
+  setSelectedEventId: (id: string | null) => void;
   eventLoading: boolean;
   eventError: string | null;
   eventForbidden: boolean;
@@ -68,7 +92,7 @@ interface Ctx {
 
   // Total Attendees Count
   totalAttendees: number;
-  refreshTotalAttendees: () => Promise<number>;
+  refreshTotalAttendees: (eventIdOverride?: string) => Promise<number>;
 
   // Feedback & Toasts
   toast: (msg: string, kind?: Kind) => void;
@@ -95,9 +119,22 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   const [events, setEvents] = useState<ApiEvent[]>([]);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [event, setEvent] = useState<ApiEvent | null>(null);
+  const [selectedEventId, setSelectedEventIdState] = useState<string | null>(() =>
+    getStoredSelectedEventId()
+  );
   const [eventLoading, setEventLoading] = useState(false);
   const [eventError, setEventError] = useState<string | null>(null);
   const [eventForbidden, setEventForbidden] = useState(false);
+
+  const setSelectedEventId = useCallback((id: string | null) => {
+    const trimmed = id && id.trim() ? id.trim() : null;
+    setSelectedEventIdState(trimmed);
+    setStoredSelectedEventId(trimmed);
+  }, []);
+
+  const selectedEvent =
+    events.find((ev) => ev.id === selectedEventId) ??
+    (event && event.id === selectedEventId ? event : null);
 
   // Counters state (real API)
   const [counters, setCounters] = useState<ApiCounter[]>([]);
@@ -105,15 +142,23 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   // Total Attendees Count
   const [totalAttendees, setTotalAttendees] = useState(0);
 
-  const refreshTotalAttendees = useCallback(async (): Promise<number> => {
-    try {
-      const res = await api.listAttendees({ page: 1, pageSize: 1 });
-      setTotalAttendees(res.pagination.total);
-      return res.pagination.total;
-    } catch {
-      return 0;
-    }
-  }, []);
+  const refreshTotalAttendees = useCallback(
+    async (eventIdOverride?: string): Promise<number> => {
+      const targetId = eventIdOverride ?? selectedEventId ?? event?.id;
+      if (!targetId) {
+        setTotalAttendees(0);
+        return 0;
+      }
+      try {
+        const res = await api.listEventAttendees(targetId, { page: 1, pageSize: 1 });
+        setTotalAttendees(res.pagination.total);
+        return res.pagination.total;
+      } catch {
+        return 0;
+      }
+    },
+    [selectedEventId, event?.id]
+  );
   const [counterSummary, setCounterSummary] = useState<CounterSummary | null>(null);
   const [counterPagination, setCounterPagination] = useState<CounterPagination | null>(null);
   const [countersLoading, setCountersLoading] = useState(false);
@@ -133,18 +178,35 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Event Handlers
+  const reconcileSelectedEvent = useCallback(
+    (list: ApiEvent[], activeEv: ApiEvent | null) => {
+      setSelectedEventIdState((prev) => {
+        const current = prev || getStoredSelectedEventId();
+        if (current && list.some((e) => e.id === current)) {
+          setStoredSelectedEventId(current);
+          return current;
+        }
+        const fallback = activeEv?.id || list[0]?.id || null;
+        setStoredSelectedEventId(fallback);
+        return fallback;
+      });
+    },
+    []
+  );
+
   const refreshEvents = useCallback(async (): Promise<ApiEvent[]> => {
     setEventsLoading(true);
     try {
       const list = await api.listEvents();
       setEvents(list);
+      reconcileSelectedEvent(list, event);
       return list;
     } catch {
       return [];
     } finally {
       setEventsLoading(false);
     }
-  }, []);
+  }, [event, reconcileSelectedEvent]);
 
   const refreshEvent = useCallback(async (): Promise<ApiEvent | null> => {
     setEventLoading(true);
@@ -158,6 +220,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       ]);
       setEvent(activeEvent);
       setEvents(list);
+      reconcileSelectedEvent(list, activeEvent);
       return activeEvent;
     } catch (err: unknown) {
       if (err instanceof api.ApiError && err.status === 403) {
@@ -172,7 +235,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       setEventLoading(false);
       setEventsLoading(false);
     }
-  }, []);
+  }, [reconcileSelectedEvent]);
 
   const handleCreateEvent = useCallback(
     async (payload: CreateEventInput): Promise<ApiEvent> => {
@@ -373,10 +436,12 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   // Auth Handlers
   const logout = useCallback(() => {
     clearStoredAuth();
+    setStoredSelectedEventId(null);
     setIsAuthenticated(false);
     setAdmin(null);
     setEvent(null);
     setEvents([]);
+    setSelectedEventIdState(null);
     setEventError(null);
     setEventForbidden(false);
     setCounters([]);
@@ -485,12 +550,21 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     info: "text-sky-400 border-sky-400/25 bg-[#0c141c]/95",
   };
 
+  useEffect(() => {
+    if (isAuthenticated && hasPermission(admin, "attendees:view") && selectedEventId) {
+      void refreshTotalAttendees(selectedEventId);
+    }
+  }, [admin, isAuthenticated, refreshTotalAttendees, selectedEventId]);
+
   return (
     <AppCtx.Provider
       value={{
         events,
         eventsLoading,
         event,
+        selectedEventId,
+        selectedEvent,
+        setSelectedEventId,
         eventLoading,
         eventError,
         eventForbidden,

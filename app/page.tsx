@@ -115,7 +115,7 @@ export default function Overview() {
           )}
         </div>
       ) : (
-        <div className="card flex flex-wrap items-center justify-between gap-6 p-7">
+        <div className="card flex flex-wrap items-center justify-between gap-6 p-7" data-tour="overview-header">
           <div>
             <div className="flex items-center gap-3">
               <h2 className="text-3xl font-bold tracking-tight text-white">{eventName}</h2>
@@ -161,7 +161,7 @@ export default function Overview() {
       )}
 
       {/* Primary Stat Metrics Grid */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" data-tour="overview-stats">
         <Stat
           className="p-6"
           label="Total Registered"

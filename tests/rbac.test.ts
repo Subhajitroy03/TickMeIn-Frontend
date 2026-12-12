@@ -31,20 +31,49 @@ import {
   updateStoredAdmin,
 } from "../lib/auth";
 import {
+  SCAN_ID_REGEX,
+  encodeCode128B,
+  encodeQrCode,
+} from "../lib/codes";
+import {
   ApiError,
   adminLogin,
+  archiveAttendeeField,
+  archiveEventAttendee,
   createAdminUser,
+  createAttendeeField,
+  createCounter,
+  createEventAttendee,
   createRole,
   deleteAdminUser,
   deleteRole,
   downloadAttendeeExcelExport,
+  downloadEventAttendeesExport,
+  generateEventOrderIds,
   getAdminProfile,
+  getEventAttendee,
+  getEventAttendeeActivity,
+  getEventAttendeeConfig,
   getRole,
+  importEventAttendeesConfirm,
+  importEventAttendeesPreview,
   listAdminUsers,
+  listAttendeeFields,
+  listEventAttendees,
+  listEventAudit,
+  listEventImportHistory,
   listPermissions,
   listRoles,
+  reorderAttendeeFields,
+  restoreAttendeeField,
+  restoreEventAttendee,
   updateAdminUser,
+  updateAttendeeField,
+  updateCounter,
+  updateEventAttendee,
+  updateEventAttendeeConfig,
   updateRole,
+  voidEventOrderId,
 } from "../lib/api";
 import type { ApiPermission, ApiRole } from "../lib/types";
 
@@ -178,6 +207,7 @@ interface RecordedRequest {
   method: string;
   headers: Record<string, string>;
   bodyText: string | null;
+  formData: FormData | null;
 }
 
 type FetchResponse = Awaited<ReturnType<typeof fetch>>;
@@ -239,11 +269,13 @@ async function withBrowserEnv(
     }
 
     const bodyText = typeof init?.body === "string" ? init.body : null;
+    const formData = init?.body instanceof FormData ? init.body : null;
     const recorded: RecordedRequest = {
       url,
       method: (init?.method ?? "GET").toUpperCase(),
       headers,
       bodyText,
+      formData,
     };
     requests.push(recorded);
 
@@ -1220,4 +1252,776 @@ test.describe("API client RBAC endpoints and error handling", () => {
       },
     );
   });
+
+  test.it("encodes Scan ID into valid Code 128B barcode and QR Code matrices", () => {
+    const scanId = "ABCDEFGH23";
+    assert.equal(SCAN_ID_REGEX.test(scanId), true);
+    assert.equal(SCAN_ID_REGEX.test("EVT-000001"), false);
+
+    const bar = encodeCode128B(scanId);
+    // Start B (11) + 10 chars (110) + Checksum (11) + Stop (13) + 2*10 quiet = 165 modules
+    assert.equal(bar.totalModules, 165);
+    assert.ok(bar.svg.includes("<svg"));
+    assert.ok(bar.svg.includes(`Barcode for ${scanId}`));
+
+    const qr = encodeQrCode(scanId, 4);
+    assert.equal(qr.size, 21);
+    // Top-left finder corners and dark module check
+    assert.equal(qr.modules[0][0], true);
+    assert.equal(qr.modules[0][6], true);
+    assert.equal(qr.modules[6][0], true);
+    assert.equal(qr.modules[3][3], true);
+    assert.equal(qr.modules[qr.size - 8][8], true);
+    assert.ok(qr.svg.includes(`QR Code for ${scanId}`));
+  });
+});
+
+test.describe("Event-scoped attendee permissions and API endpoints", () => {
+  test.it("grants /attendees access for new attendee permissions without exposing /import", () => {
+    for (const perm of [
+      "attendees:restore",
+      "attendees:configure",
+      "attendees:manage_fields",
+      "attendees:export",
+    ]) {
+      const admin = makeNormalizedAdmin({
+        id: `u-${perm}`,
+        email: `${perm}@example.com`,
+        isRootAdmin: false,
+        permissions: [perm],
+        role: {
+          id: `r-${perm}`,
+          name: perm,
+          isSystem: false,
+          permissions: [perm],
+        },
+      });
+      assert.deepEqual(
+        getAllowedNavSections(admin).map((s) => s.href),
+        ["/attendees"],
+      );
+      assert.equal(canAccessRoute(admin, "/attendees"), true);
+      assert.equal(canAccessRoute(admin, "/import"), false);
+    }
+
+    const generateOnly = makeNormalizedAdmin({
+      id: "u-gen-only",
+      email: "gen@example.com",
+      isRootAdmin: false,
+      permissions: ["attendees:generate_ids"],
+      role: {
+        id: "r-gen",
+        name: "Generator",
+        isSystem: false,
+        permissions: ["attendees:generate_ids"],
+      },
+    });
+    assert.deepEqual(getAllowedNavSections(generateOnly), []);
+    assert.equal(canAccessRoute(generateOnly, "/attendees"), false);
+  });
+
+  test.it("handles event attendee config, dynamic fields, order IDs, attendees, audit, import, and export", async () => {
+    const futureIso = new Date(Date.now() + 3600_000).toISOString();
+    const eventId = "evt-123";
+
+    await withBrowserEnv(
+      async (requests) => {
+        const owner = makeNormalizedAdmin({
+          id: "owner-1",
+          email: "owner@example.com",
+          isRootAdmin: true,
+          permissions: ["*"],
+          role: null,
+        });
+        setStoredAuth("token-evt-att", futureIso, owner);
+
+        // 1. Config read & update
+        const cfg = await getEventAttendeeConfig(eventId);
+        assert.equal(cfg.codeFormat, "BARCODE");
+        assert.equal(cfg.attendeeSchemaVersion, 1);
+
+        const updatedCfg = await updateEventAttendeeConfig(eventId, {
+          codeFormat: "QR",
+          orderIdConfig: {
+            preset: "custom",
+            method: "sequential",
+            length: 10,
+            uppercase: false,
+            lowercase: false,
+            numbers: true,
+            specialCharacters: false,
+            specialCharacterSet: "-_",
+            prefix: "EVT",
+            separator: "-",
+          },
+          orderIdExcelAliases: ["Order ID", "Registration Code"],
+        });
+        assert.equal(updatedCfg.config.codeFormat, "QR");
+        const cfgUpdateBody = JSON.parse(requests[1]?.bodyText ?? "{}") as Record<
+          string,
+          unknown
+        >;
+        assert.equal(cfgUpdateBody.codeFormat, "QR");
+        assert.deepEqual(cfgUpdateBody.orderIdExcelAliases, [
+          "Order ID",
+          "Registration Code",
+        ]);
+
+        // 2. Dynamic fields create (non-choice omits options), list, update, reorder, archive, restore
+        const fields = await listAttendeeFields(eventId, true);
+        assert.equal(fields.length, 1);
+        assert.ok(requests[2]?.url.endsWith(`/admin/events/${eventId}/attendee-fields?includeArchived=true`));
+
+        const createdStringField = await createAttendeeField(eventId, {
+          fieldKey: "company",
+          fieldName: "Company",
+          dataType: "STRING",
+          isRequired: false,
+          excelAliases: ["Org"],
+          displayOrder: 1,
+        });
+        assert.equal(createdStringField.field.fieldKey, "company");
+        const createFieldBody = JSON.parse(requests[3]?.bodyText ?? "{}") as Record<
+          string,
+          unknown
+        >;
+        assert.equal("options" in createFieldBody, false);
+
+        const updatedField = await updateAttendeeField(eventId, "fld-1", {
+          fieldName: "Meal Choice",
+          defaultValue: null,
+        });
+        assert.equal(updatedField.field.fieldName, "Meal Choice");
+        assert.equal(requests[4]?.method, "PATCH");
+
+        const reordered = await reorderAttendeeFields(eventId, [
+          "meal_preference",
+          "company",
+        ]);
+        assert.equal(reordered.fields.length, 2);
+        assert.equal(requests[5]?.method, "PUT");
+
+        await archiveAttendeeField(eventId, "fld-2");
+        assert.ok(requests[6]?.url.endsWith(`/admin/events/${eventId}/attendee-fields/fld-2/archive`));
+        await restoreAttendeeField(eventId, "fld-2");
+        assert.ok(requests[7]?.url.endsWith(`/admin/events/${eventId}/attendee-fields/fld-2/restore`));
+
+        // 3. Order IDs generate & void
+        const gen = await generateEventOrderIds(eventId, 2);
+        assert.deepEqual(gen.result.orderIds, ["EVT-000001", "EVT-000002"]);
+        const voided = await voidEventOrderId(eventId, "EVT-000002");
+        assert.equal(voided.result.state, "VOID");
+
+        await assert.rejects(
+          () => voidEventOrderId(eventId, "EVT-ASSIGNED"),
+          (err: unknown) =>
+            err instanceof ApiError &&
+            err.status === 409 &&
+            err.code === "ORDER_ID_NOT_RESERVED",
+        );
+
+        // 4. Event-scoped attendees list (mutually exclusive sortField vs sortBy, includeArchived, fieldFilters), CRUD, archive, restore, activity
+        const attList = await listEventAttendees(eventId, {
+          page: 1,
+          pageSize: 25,
+          includeArchived: true,
+          fieldFilters: { meal_preference: "VEG", age: 21 },
+          sortField: "age",
+          sortOrder: "desc",
+        });
+        assert.equal(attList.items.length, 1);
+        const listUrl = new URL(requests[11]!.url);
+        assert.equal(listUrl.searchParams.get("includeArchived"), "true");
+        assert.equal(listUrl.searchParams.get("sortField"), "age");
+        assert.equal(listUrl.searchParams.has("sortBy"), false);
+        assert.deepEqual(
+          JSON.parse(listUrl.searchParams.get("fieldFilters") || "{}"),
+          { meal_preference: "VEG", age: 21 },
+        );
+
+        const createdAtt = await createEventAttendee(eventId, {
+          orderId: "EVT-000001",
+          name: "Alex Doe",
+          customValues: { meal_preference: "VEG" },
+        });
+        assert.equal(createdAtt.attendee.orderId, "EVT-000001");
+        assert.equal(createdAtt.attendee.scanId, "ABCDEFGH23");
+        const createAttBody = JSON.parse(requests[12]?.bodyText ?? "{}") as Record<
+          string,
+          unknown
+        >;
+        assert.equal("scanId" in createAttBody, false);
+
+        const attDetail = await getEventAttendee(eventId, "att-1");
+        assert.equal(attDetail.scanId, "ABCDEFGH23");
+        assert.equal(attDetail.entryStats?.totalEntries, 1);
+
+        const updatedAtt = await updateEventAttendee(eventId, "att-1", {
+          name: "Alexandra Doe",
+          customValues: { meal_preference: null },
+        });
+        assert.equal(updatedAtt.attendee.name, "Alexandra Doe");
+        const updateAttBody = JSON.parse(requests[14]?.bodyText ?? "{}") as Record<
+          string,
+          unknown
+        >;
+        assert.equal("scanId" in updateAttBody, false);
+
+        const archivedAtt = await archiveEventAttendee(eventId, "att-1");
+        assert.equal(archivedAtt.archived, true);
+        assert.equal(requests[15]?.method, "DELETE");
+
+        const restoredAtt = await restoreEventAttendee(eventId, "att-1");
+        assert.equal(restoredAtt.result.restored, true);
+
+        const activity = await getEventAttendeeActivity(eventId, "att-1", 1, 25);
+        assert.equal(activity.entries.items.length, 0);
+
+        // 5. Event audit
+        const audit = await listEventAudit(eventId, {
+          action: "attendee.restored",
+          entityType: "attendee",
+        });
+        assert.equal(audit.items.length, 1);
+        const auditUrl = new URL(requests[18]!.url);
+        assert.equal(auditUrl.searchParams.get("action"), "attendee.restored");
+
+        // 6. Import preview, confirm, history
+        const sampleFile = new File(["Order ID,Name\nEVT-1,Alex\n"], "attendees.csv", {
+          type: "text/csv",
+        });
+        const preview = await importEventAttendeesPreview(eventId, sampleFile, {
+          order_id: "Order ID",
+          name: "Name",
+        });
+        assert.equal(preview.importId, "imp-1");
+        assert.ok(requests[19]?.formData instanceof FormData);
+        assert.equal(
+          requests[19]?.formData?.get("mapping"),
+          JSON.stringify({ order_id: "Order ID", name: "Name" }),
+        );
+
+        const confirmed = await importEventAttendeesConfirm(eventId, "imp-1");
+        assert.equal(confirmed.imported, 1);
+        assert.equal(confirmed.importedRows?.[0]?.orderId, "EVT-1");
+        assert.equal(confirmed.importedRows?.[0]?.scanId, "ABCDEFGH23");
+
+        const history = await listEventImportHistory(eventId);
+        assert.equal(history.length, 1);
+
+        // 7. Dynamic event export flags
+        await downloadEventAttendeesExport(eventId, {
+          includeArchivedAttendees: true,
+          includeArchivedFields: true,
+        });
+        const exportUrl = new URL(requests[22]!.url);
+        assert.equal(exportUrl.pathname.endsWith(`/admin/events/${eventId}/attendees/export`), true);
+        assert.equal(exportUrl.searchParams.get("includeArchivedAttendees"), "true");
+        assert.equal(exportUrl.searchParams.get("includeArchivedFields"), "true");
+        assert.equal(exportUrl.searchParams.has("includeArchived"), false);
+      },
+      (req) => {
+        const pathname = new URL(req.url).pathname;
+        if (pathname.endsWith(`/admin/events/${eventId}/attendee-config`) && req.method === "GET") {
+          return jsonResponse(200, {
+            success: true,
+            message: "OK",
+            data: {
+              id: eventId,
+              orderIdConfig: {
+                preset: "random_alphanumeric",
+                method: "random",
+                length: 8,
+                uppercase: true,
+                lowercase: false,
+                numbers: true,
+                specialCharacters: false,
+                specialCharacterSet: "-_",
+                prefix: "",
+                separator: "",
+              },
+              codeFormat: "BARCODE",
+              attendeeSchemaVersion: 1,
+              orderIdExcelAliases: ["Order ID"],
+              nameExcelAliases: ["Name"],
+            },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendee-config`) && req.method === "PUT") {
+          const body = JSON.parse(req.bodyText ?? "{}") as Record<string, unknown>;
+          return jsonResponse(200, {
+            success: true,
+            message: "Updated",
+            data: {
+              id: eventId,
+              orderIdConfig: body.orderIdConfig,
+              codeFormat: body.codeFormat ?? "QR",
+              attendeeSchemaVersion: 2,
+              orderIdExcelAliases: body.orderIdExcelAliases ?? ["Order ID"],
+              nameExcelAliases: ["Name"],
+            },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendee-fields`) && req.method === "GET") {
+          return jsonResponse(200, {
+            success: true,
+            message: "OK",
+            data: [
+              {
+                id: "fld-1",
+                eventId,
+                fieldKey: "meal_preference",
+                fieldName: "Meal Preference",
+                dataType: "SELECT",
+                isRequired: true,
+                excelAliases: ["Meal"],
+                options: ["VEG", "NON_VEG"],
+                defaultValue: "VEG",
+                displayOrder: 0,
+                isActive: true,
+                createdAt: "2026-12-08T00:00:00Z",
+                updatedAt: "2026-12-08T00:00:00Z",
+              },
+            ],
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendee-fields`) && req.method === "POST") {
+          const body = JSON.parse(req.bodyText ?? "{}") as Record<string, unknown>;
+          return jsonResponse(201, {
+            success: true,
+            message: "Created",
+            data: {
+              id: "fld-2",
+              eventId,
+              fieldKey: body.fieldKey,
+              fieldName: body.fieldName,
+              dataType: body.dataType,
+              isRequired: body.isRequired,
+              excelAliases: body.excelAliases,
+              displayOrder: body.displayOrder,
+              isActive: true,
+              createdAt: "2026-12-08T00:00:00Z",
+              updatedAt: "2026-12-08T00:00:00Z",
+            },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendee-fields/fld-1`) && req.method === "PATCH") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Updated",
+            data: {
+              id: "fld-1",
+              eventId,
+              fieldKey: "meal_preference",
+              fieldName: "Meal Choice",
+              dataType: "SELECT",
+              isRequired: true,
+              excelAliases: ["Meal"],
+              options: ["VEG", "NON_VEG"],
+              defaultValue: null,
+              displayOrder: 0,
+              isActive: true,
+              createdAt: "2026-12-08T00:00:00Z",
+              updatedAt: "2026-12-08T00:01:00Z",
+            },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendee-fields/order`) && req.method === "PUT") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Reordered",
+            data: [
+              { id: "fld-1", eventId, fieldKey: "meal_preference", fieldName: "Meal Choice", dataType: "SELECT", isRequired: true, excelAliases: [], displayOrder: 0, isActive: true, createdAt: "", updatedAt: "" },
+              { id: "fld-2", eventId, fieldKey: "company", fieldName: "Company", dataType: "STRING", isRequired: false, excelAliases: [], displayOrder: 1, isActive: true, createdAt: "", updatedAt: "" },
+            ],
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendee-fields/fld-2/archive`) && req.method === "POST") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Archived",
+            data: { id: "fld-2", eventId, fieldKey: "company", fieldName: "Company", dataType: "STRING", isRequired: false, excelAliases: [], displayOrder: 1, isActive: false, createdAt: "", updatedAt: "" },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendee-fields/fld-2/restore`) && req.method === "POST") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Restored",
+            data: { id: "fld-2", eventId, fieldKey: "company", fieldName: "Company", dataType: "STRING", isRequired: false, excelAliases: [], displayOrder: 1, isActive: true, createdAt: "", updatedAt: "" },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/order-ids/generate`) && req.method === "POST") {
+          return jsonResponse(201, {
+            success: true,
+            message: "Generated",
+            data: { eventId, orderIds: ["EVT-000001", "EVT-000002"], state: "RESERVED" },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/order-ids/EVT-000002/void`) && req.method === "POST") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Voided",
+            data: { eventId, orderId: "EVT-000002", state: "VOID" },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/order-ids/EVT-ASSIGNED/void`) && req.method === "POST") {
+          return jsonResponse(409, {
+            success: false,
+            message: "Order ID is already assigned",
+            error: { code: "ORDER_ID_NOT_RESERVED" },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendees`) && req.method === "GET") {
+          return jsonResponse(200, {
+            success: true,
+            message: "OK",
+            data: {
+              items: [{ id: "att-1", eventId, orderId: "EVT-000001", scanId: "ABCDEFGH23", name: "Alex Doe", customValues: { meal_preference: "VEG" }, archivedAt: null, createdAt: "2026-12-08T00:00:00Z", updatedAt: "2026-12-08T00:00:00Z" }],
+              pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+            },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendees`) && req.method === "POST") {
+          const body = JSON.parse(req.bodyText ?? "{}") as { orderId: string; name: string; customValues?: Record<string, unknown> };
+          return jsonResponse(201, {
+            success: true,
+            message: "Created",
+            data: { id: "att-1", eventId, orderId: body.orderId, scanId: "ABCDEFGH23", name: body.name, customValues: body.customValues, archivedAt: null, createdAt: "2026-12-08T00:00:00Z", updatedAt: "2026-12-08T00:00:00Z" },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendees/att-1`) && req.method === "GET") {
+          return jsonResponse(200, {
+            success: true,
+            message: "OK",
+            data: {
+              id: "att-1",
+              eventId,
+              orderId: "EVT-000001",
+              scanId: "ABCDEFGH23",
+              name: "Alex Doe",
+              entryStats: { totalEntries: 1, firstEntryAt: "2026-12-08T01:00:00Z", lastEntryAt: "2026-12-08T01:00:00Z" },
+              recentEntries: [],
+              createdAt: "2026-12-08T00:00:00Z",
+              updatedAt: "2026-12-08T00:00:00Z",
+            },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendees/att-1`) && req.method === "PUT") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Updated",
+            data: { id: "att-1", eventId, orderId: "EVT-000001", scanId: "ABCDEFGH23", name: "Alexandra Doe", customValues: {}, archivedAt: null, createdAt: "2026-12-08T00:00:00Z", updatedAt: "2026-12-08T00:05:00Z" },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendees/att-1`) && req.method === "DELETE") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Archived",
+            data: { archived: true },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendees/att-1/restore`) && req.method === "POST") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Restored",
+            data: {
+              attendee: { id: "att-1", eventId, orderId: "EVT-000001", name: "Alexandra Doe", archivedAt: null, createdAt: "2026-12-08T00:00:00Z", updatedAt: "2026-12-08T00:06:00Z" },
+              restored: true,
+            },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendees/att-1/activity`) && req.method === "GET") {
+          return jsonResponse(200, {
+            success: true,
+            message: "OK",
+            data: {
+              attendee: { id: "att-1", eventId, orderId: "EVT-000001", name: "Alexandra Doe", createdAt: "", updatedAt: "" },
+              entries: { items: [], pagination: { page: 1, pageSize: 25, total: 0, totalPages: 1 } },
+              rejectedAttempts: [],
+            },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/audit`) && req.method === "GET") {
+          return jsonResponse(200, {
+            success: true,
+            message: "OK",
+            data: {
+              items: [{ id: "aud-1", eventId, actorIdentifier: "owner@example.com", action: "attendee.restored", entityType: "attendee", entityId: "att-1", before: { archivedAt: "2026-12-08" }, after: { archivedAt: null }, createdAt: "2026-12-08T00:06:00Z" }],
+              pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+            },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendees/import/preview`) && req.method === "POST") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Preview ready",
+            data: {
+              importId: "imp-1",
+              fileName: "attendees.csv",
+              expiresAt: futureIso,
+              totalRows: 1,
+              validCount: 1,
+              existingCount: 0,
+              invalidCount: 0,
+              invalidRows: [],
+              existingRows: [],
+              validRows: [{ rowNumber: 2, orderId: "EVT-1", name: "Alex" }],
+              validRowsTruncated: false,
+              proposedMapping: { order_id: "Order ID", name: "Name" },
+              unmappedColumns: [],
+            },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendees/import/confirm`) && req.method === "POST") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Imported",
+            data: {
+              totalRows: 1,
+              imported: 1,
+              skipped: 0,
+              failed: 0,
+              errors: [],
+              skippedRows: [],
+              importedRows: [
+                {
+                  rowNumber: 2,
+                  attendeeId: "att-1",
+                  orderId: "EVT-1",
+                  scanId: "ABCDEFGH23",
+                  name: "Alex",
+                },
+              ],
+              alreadyConfirmed: false,
+            },
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendees/import/history`) && req.method === "GET") {
+          return jsonResponse(200, {
+            success: true,
+            message: "OK",
+            data: [{ id: "imp-1", fileName: "attendees.csv", status: "COMPLETED", totalRows: 1, importedCount: 1, skippedCount: 0, failedCount: 0, createdAt: "2026-12-08T00:06:00Z" }],
+          });
+        }
+        if (pathname.endsWith(`/admin/events/${eventId}/attendees/export`) && req.method === "GET") {
+          return new Response("xlsx-bytes", {
+            status: 200,
+            headers: {
+              "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              "Content-Disposition": 'attachment; filename="event-attendees-20261211.xlsx"',
+            },
+          }) as unknown as FetchResponse;
+        }
+        return jsonResponse(404, { success: false, message: `Not found: ${pathname}` });
+      },
+    );
+  });
+
+  test.it("sends required eventId on counter creation and handles COUNTER_SESSION_ACTIVE on reassignment", async () => {
+    const futureIso = new Date(Date.now() + 3600_000).toISOString();
+
+    await withBrowserEnv(
+      async (requests) => {
+        const owner = makeNormalizedAdmin({
+          id: "owner-1",
+          email: "owner@example.com",
+          isRootAdmin: true,
+          permissions: ["*"],
+          role: null,
+        });
+        setStoredAuth("token-ctr", futureIso, owner);
+
+        const created = await createCounter({
+          counterId: "COUNTER_01",
+          deviceId: "DEV_01",
+          loginId: "ctr01",
+          password: "StrongPassword123",
+          assignedOperator: "Ananya",
+          eventId: "evt-1",
+        });
+        assert.equal(created.counter.eventId, "evt-1");
+        const createBody = JSON.parse(requests[0]?.bodyText ?? "{}") as Record<
+          string,
+          unknown
+        >;
+        assert.equal(createBody.eventId, "evt-1");
+
+        await assert.rejects(
+          () => updateCounter("ctr-uuid", { eventId: "evt-2" }),
+          (err: unknown) =>
+            err instanceof ApiError &&
+            err.status === 409 &&
+            err.code === "COUNTER_SESSION_ACTIVE",
+        );
+      },
+      (req) => {
+        const pathname = new URL(req.url).pathname;
+        if (pathname.endsWith("/admin/counters") && req.method === "POST") {
+          const body = JSON.parse(req.bodyText ?? "{}") as Record<string, unknown>;
+          return jsonResponse(201, {
+            success: true,
+            message: "Created",
+            data: {
+              id: "ctr-uuid",
+              counterId: body.counterId,
+              deviceId: body.deviceId,
+              loginId: body.loginId,
+              assignedOperator: body.assignedOperator,
+              eventId: body.eventId,
+              isEnabled: true,
+              liveStatus: "INACTIVE",
+              allowMultipleSessions: false,
+              createdAt: "2026-12-08T00:00:00Z",
+              updatedAt: "2026-12-08T00:00:00Z",
+            },
+          });
+        }
+        if (pathname.endsWith("/admin/counters/ctr-uuid") && req.method === "PUT") {
+          return jsonResponse(409, {
+            success: false,
+            message: "Cannot change eventId while counter has an active session",
+            error: { code: "COUNTER_SESSION_ACTIVE" },
+          });
+        }
+        return jsonResponse(404, { success: false, message: "Not found" });
+      },
+    );
+  });
+
+  test.it("encodes Scan ID into valid Code 128B barcode and QR Code matrices", () => {
+    const scanId = "ABCDEFGH23";
+    assert.equal(SCAN_ID_REGEX.test(scanId), true);
+    assert.equal(SCAN_ID_REGEX.test("EVT-000001"), false);
+
+    const bar = encodeCode128B(scanId);
+    // Start B (11) + 10 chars (110) + Checksum (11) + Stop (13) + 2*10 quiet = 165 modules
+    assert.equal(bar.totalModules, 165);
+    assert.ok(bar.svg.includes("<svg"));
+    assert.ok(bar.svg.includes(`Barcode for ${scanId}`));
+
+    const qr = encodeQrCode(scanId, 4);
+    assert.equal(qr.size, 21);
+    // Top-left finder corners and dark module check
+    assert.equal(qr.modules[0][0], true);
+    assert.equal(qr.modules[0][6], true);
+    assert.equal(qr.modules[6][0], true);
+    assert.equal(qr.modules[3][3], true);
+    assert.equal(qr.modules[qr.size - 8][8], true);
+    assert.ok(qr.svg.includes(`QR Code for ${scanId}`));
+  });
+
+  test.it(
+    "omits blank orderId on createEventAttendee and returns generated IDs and importedRows",
+    async () => {
+      const futureIso = new Date(Date.now() + 3600_000).toISOString();
+      const eventId = "evt-auto-1";
+      await withBrowserEnv(
+        async (requests) => {
+          const owner = makeNormalizedAdmin({
+            id: "owner-1",
+            email: "owner@example.com",
+            isRootAdmin: true,
+            permissions: ["*"],
+            role: null,
+          });
+          setStoredAuth("token-auto-id", futureIso, owner);
+
+          const omitted = await createEventAttendee(eventId, {
+            name: "Auto ID Attendee",
+            customValues: { meal_preference: "VEG" },
+          });
+          assert.equal(omitted.attendee.orderId, "EVT-AUTO01");
+          assert.equal(omitted.attendee.scanId, "XYZABC2345");
+          const firstBody = JSON.parse(requests[0]?.bodyText ?? "{}") as Record<
+            string,
+            unknown
+          >;
+          assert.equal("orderId" in firstBody, false);
+          assert.equal("scanId" in firstBody, false);
+          assert.equal(firstBody.name, "Auto ID Attendee");
+
+          const blank = await createEventAttendee(eventId, {
+            orderId: "   ",
+            name: "Whitespace Order ID",
+          });
+          assert.equal(blank.attendee.orderId, "EVT-AUTO02");
+          const secondBody = JSON.parse(requests[1]?.bodyText ?? "{}") as Record<
+            string,
+            unknown
+          >;
+          assert.equal("orderId" in secondBody, false);
+
+          const confirmed = await importEventAttendeesConfirm(eventId, "imp-auto");
+          assert.equal(confirmed.imported, 2);
+          assert.equal(confirmed.importedRows?.length, 2);
+          assert.equal(confirmed.importedRows?.[0]?.orderId, "EVT-AUTO03");
+          assert.equal(confirmed.importedRows?.[0]?.scanId, "QWRTY23456");
+          assert.notEqual(
+            confirmed.importedRows?.[0]?.orderId,
+            confirmed.importedRows?.[0]?.scanId,
+          );
+        },
+        (req) => {
+          const pathname = new URL(req.url).pathname;
+          if (
+            pathname.endsWith(`/admin/events/${eventId}/attendees`) &&
+            req.method === "POST"
+          ) {
+            const body = JSON.parse(req.bodyText ?? "{}") as {
+              orderId?: string;
+              name: string;
+            };
+            const isFirst = body.name === "Auto ID Attendee";
+            return jsonResponse(201, {
+              success: true,
+              message: "Created",
+              data: {
+                id: isFirst ? "att-auto-1" : "att-auto-2",
+                eventId,
+                orderId: body.orderId ?? (isFirst ? "EVT-AUTO01" : "EVT-AUTO02"),
+                scanId: isFirst ? "XYZABC2345" : "XYZABC2346",
+                name: body.name,
+                archivedAt: null,
+                createdAt: "2026-12-12T00:00:00Z",
+                updatedAt: "2026-12-12T00:00:00Z",
+              },
+            });
+          }
+          if (
+            pathname.endsWith(`/admin/events/${eventId}/attendees/import/confirm`) &&
+            req.method === "POST"
+          ) {
+            return jsonResponse(200, {
+              success: true,
+              message: "Imported",
+              data: {
+                totalRows: 2,
+                imported: 2,
+                skipped: 0,
+                failed: 0,
+                errors: [],
+                skippedRows: [],
+                importedRows: [
+                  {
+                    rowNumber: 2,
+                    orderId: "EVT-AUTO03",
+                    scanId: "QWRTY23456",
+                    name: "Asha",
+                  },
+                  {
+                    rowNumber: 3,
+                    orderId: "EVT-AUTO04",
+                    scanId: "QWRTY23457",
+                    name: "Rahul",
+                  },
+                ],
+                alreadyConfirmed: false,
+              },
+            });
+          }
+          return jsonResponse(404, { success: false, message: "Not found" });
+        },
+      );
+    },
+  );
 });

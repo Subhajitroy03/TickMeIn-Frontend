@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   Calendar,
@@ -13,12 +14,13 @@ import {
   Power,
   RefreshCw,
   RotateCcw,
+  Users,
 } from "lucide-react";
 import AccessDenied from "@/components/AccessDenied";
 import { useApp } from "@/components/AppProvider";
 import { Badge, BrandLoader, Detail, Modal, Table } from "@/components/ui";
 import { fmtDate, fmtTime } from "@/lib/format";
-import { hasPermission } from "@/lib/permissions";
+import { hasAnyPermission, hasPermission } from "@/lib/permissions";
 import * as api from "@/lib/api";
 import type { ApiEvent, EventStatus } from "@/lib/types";
 
@@ -50,11 +52,13 @@ function getTodayDateString(): string {
 }
 
 export default function EventsPage() {
+  const router = useRouter();
   const {
     admin,
     events,
     eventsLoading,
     event: activeEvent,
+    setSelectedEventId,
     eventLoading,
     eventError,
     eventForbidden,
@@ -69,6 +73,17 @@ export default function EventsPage() {
   const canCreate = hasPermission(admin, "events:create");
   const canUpdate = hasPermission(admin, "events:update");
   const canManage = hasPermission(admin, "events:manage");
+  const canAccessAttendees = hasAnyPermission(admin, [
+    "attendees:view",
+    "attendees:create",
+    "attendees:update",
+    "attendees:restore",
+    "attendees:delete",
+    "attendees:configure",
+    "attendees:manage_fields",
+    "attendees:generate_ids",
+    "attendees:export",
+  ]);
 
   // Create Modal state
   const [createOpen, setCreateOpen] = useState(false);
@@ -227,6 +242,7 @@ export default function EventsPage() {
       {/* Active Event Spotlight */}
       {canView ? (
         <div
+          data-tour="events-spotlight"
           className={`card p-6 ${
             activeEvent ? "border-[#9ef587]/25" : "border-amber-400/20"
           }`}
@@ -348,7 +364,7 @@ export default function EventsPage() {
           )}
 
           {/* Events Directory Table */}
-          <div className="card overflow-hidden">
+          <div className="card overflow-hidden" data-tour="events-table">
             <Table
               loading={(eventLoading || eventsLoading) && events.length === 0}
               rows={events}
@@ -471,6 +487,21 @@ export default function EventsPage() {
                               <CheckCircle2 className="h-3.5 w-3.5" />
                             )}
                             {isActive ? "Deactivate" : "Activate"}
+                          </button>
+                        )}
+
+                        {canAccessAttendees && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedEventId(ev.id);
+                              router.push("/attendees");
+                            }}
+                            className="btn py-1 px-2.5 text-xs"
+                            title="Open event attendee setup and directory"
+                          >
+                            <Users className="h-3.5 w-3.5 text-[#9ef587]" />
+                            Attendees
                           </button>
                         )}
 

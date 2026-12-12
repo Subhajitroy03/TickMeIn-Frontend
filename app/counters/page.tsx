@@ -29,6 +29,9 @@ import * as api from "@/lib/api";
 export default function CountersPage() {
   const {
     admin,
+    events,
+    event: activeEvent,
+    selectedEventId,
     counters,
     counterSummary,
     counterPagination,
@@ -46,6 +49,22 @@ export default function CountersPage() {
   const canCreate = hasPermission(admin, "counters:create");
   const canUpdate = hasPermission(admin, "counters:update");
   const canManage = hasPermission(admin, "counters:manage");
+  const canViewEvents = hasPermission(admin, "events:view");
+  const eventNameById = new Map(events.map((ev) => [ev.id, ev.eventName]));
+  const resolveEventLabel = (item: {
+    eventId?: string | null;
+    eventName?: string | null;
+    event?: { id: string; eventName?: string; name?: string } | null;
+  }): string => {
+    return (
+      item.event?.eventName ||
+      item.event?.name ||
+      item.eventName ||
+      (item.eventId ? eventNameById.get(item.eventId) : undefined) ||
+      item.eventId ||
+      "Unassigned"
+    );
+  };
 
   // Search & Filter State
   const [search, setSearch] = useState("");
@@ -68,6 +87,7 @@ export default function CountersPage() {
     loginId: "",
     password: "",
     assignedOperator: "",
+    eventId: "",
     isEnabled: true,
     allowMultipleSessions: false,
   });
@@ -145,12 +165,14 @@ export default function CountersPage() {
 
   // Open Create Modal
   const openAdd = () => {
+    const defaultEventId = selectedEventId || activeEvent?.id || events[0]?.id || "";
     setCreateForm({
       counterId: "",
       deviceId: "",
       loginId: "",
       password: "",
       assignedOperator: "",
+      eventId: defaultEventId,
       isEnabled: true,
       allowMultipleSessions: false,
     });
@@ -169,9 +191,10 @@ export default function CountersPage() {
     const lid = createForm.loginId.trim();
     const pwd = createForm.password;
     const op = createForm.assignedOperator.trim();
+    const eid = createForm.eventId.trim();
 
-    if (!cid || !did || !lid || !pwd || !op) {
-      setCreateError("All fields are required.");
+    if (!cid || !did || !lid || !pwd || !op || !eid) {
+      setCreateError("All fields including Event assignment are required.");
       return;
     }
     if (pwd.length < 8 || pwd.length > 128) {
@@ -187,6 +210,7 @@ export default function CountersPage() {
         loginId: lid,
         password: pwd,
         assignedOperator: op,
+        eventId: eid,
         isEnabled: createForm.isEnabled,
         allowMultipleSessions: createForm.allowMultipleSessions,
       });
@@ -207,6 +231,7 @@ export default function CountersPage() {
       deviceId: counter.deviceId,
       loginId: counter.loginId,
       assignedOperator: counter.assignedOperator,
+      eventId: counter.eventId || "",
       allowMultipleSessions: counter.allowMultipleSessions,
     });
     setEditError(null);
@@ -218,13 +243,32 @@ export default function CountersPage() {
     if (!editingCounter) return;
     setEditError(null);
 
+    const payload: UpdateCounterInput = {
+      counterId: editForm.counterId,
+      deviceId: editForm.deviceId,
+      loginId: editForm.loginId,
+      assignedOperator: editForm.assignedOperator,
+      allowMultipleSessions: editForm.allowMultipleSessions,
+    };
+
+    const nextEventId = editForm.eventId?.trim();
+    if (nextEventId && nextEventId !== (editingCounter.eventId || "")) {
+      payload.eventId = nextEventId;
+    }
+
     setEditLoading(true);
     try {
-      await updateCounter(editingCounter.id, editForm);
+      await updateCounter(editingCounter.id, payload);
       setEditingCounter(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to update counter";
-      setEditError(msg);
+      if (err instanceof api.ApiError && err.code === "COUNTER_SESSION_ACTIVE") {
+        setEditError(
+          "Cannot reassign this counter to another event while it has an active operator session. End or revoke active sessions first."
+        );
+      } else {
+        const msg = err instanceof Error ? err.message : "Failed to update counter";
+        setEditError(msg);
+      }
     } finally {
       setEditLoading(false);
     }
@@ -321,7 +365,7 @@ export default function CountersPage() {
 
       {/* Toolbar / Actions & Filters */}
       {(canView || canCreate) && (
-        <div className="card p-4">
+        <div className="card p-4" data-tour="counters-toolbar">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             {canView ? (
               <form onSubmit={handleSearchSubmit} className="flex flex-1 items-center gap-2">
@@ -442,6 +486,22 @@ export default function CountersPage() {
                 {
                   header: "Assigned Operator",
                   cell: (c) => <span className="text-zinc-200">{c.assignedOperator}</span>,
+                },
+                {
+                  header: "Assigned Event",
+                  filterValue: (c) => resolveEventLabel(c),
+                  sortValue: (c) => resolveEventLabel(c),
+                  cell: (c) => {
+                    const label = resolveEventLabel(c);
+                    const matchedEv =
+                      c.event || (c.eventId ? events.find((e) => e.id === c.eventId) : undefined);
+                    return (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-medium text-zinc-200">{label}</span>
+                        {matchedEv?.status && <Badge value={matchedEv.status} />}
+                      </div>
+                    );
+                  },
                 },
                 {
                   header: "Permission",
@@ -653,6 +713,40 @@ export default function CountersPage() {
                   required
                 />
               </div>
+
+              <div className="sm:col-span-2">
+                <label className="label" htmlFor="c-event">
+                  Assigned Event *
+                </label>
+                {canViewEvents && events.length > 0 ? (
+                  <select
+                    id="c-event"
+                    className="input"
+                    value={createForm.eventId}
+                    onChange={(e) => setCreateForm({ ...createForm, eventId: e.target.value })}
+                    required
+                  >
+                    <option value="">Select an event...</option>
+                    {events.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.eventName} ({ev.status})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id="c-event"
+                    className="input font-mono text-xs"
+                    placeholder="Enter Event UUID..."
+                    value={createForm.eventId}
+                    onChange={(e) => setCreateForm({ ...createForm, eventId: e.target.value })}
+                    required
+                  />
+                )}
+                <p className="mt-1 text-[11px] text-zinc-400">
+                  Counter sessions are bound to this event at login and validated on check-in.
+                </p>
+              </div>
             </div>
 
             <div className="border-t border-white/[0.08] pt-3 space-y-2.5">
@@ -780,6 +874,48 @@ export default function CountersPage() {
                   maxLength={150}
                   required
                 />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="label" htmlFor="edit-event">
+                  Assigned Event
+                </label>
+                {canViewEvents && events.length > 0 ? (
+                  <select
+                    id="edit-event"
+                    className="input"
+                    value={editForm.eventId ?? ""}
+                    onChange={(e) => setEditForm({ ...editForm, eventId: e.target.value })}
+                    required
+                  >
+                    <option value="">Select an event...</option>
+                    {editForm.eventId && !events.some((ev) => ev.id === editForm.eventId) && (
+                      <option value={editForm.eventId}>{editForm.eventId}</option>
+                    )}
+                    {events.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.eventName} ({ev.status})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id="edit-event"
+                    className="input font-mono text-xs"
+                    placeholder="Event UUID"
+                    value={editForm.eventId ?? ""}
+                    onChange={(e) => setEditForm({ ...editForm, eventId: e.target.value })}
+                  />
+                )}
+                {editingCounter.activeSessions && editingCounter.activeSessions > 0 ? (
+                  <p className="mt-1.5 text-[11px] text-amber-300">
+                    This counter has {editingCounter.activeSessions} active session(s). Reassigning its event will be blocked until sessions end.
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-zinc-400">
+                    Event reassignment is permitted only when no active session exists.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -975,6 +1111,12 @@ export default function CountersPage() {
                   ["Device ID", selectedCounter.deviceId],
                   ["Login ID", <span key="l" className="font-mono">{selectedCounter.loginId}</span>],
                   ["Operator", selectedCounter.assignedOperator],
+                  [
+                    "Assigned Event",
+                    <span key="ev" className="font-medium text-zinc-100">
+                      {resolveEventLabel(activityData?.counter || selectedCounter)}
+                    </span>,
+                  ],
                   ["Permission Status", <Badge key="p" value={selectedCounter.isEnabled ? "Enabled" : "Disabled"} />],
                   ["Live Status", <Badge key="s" value={selectedCounter.liveStatus} />],
                   ["Active Sessions", selectedCounter.activeSessions ?? 0],
@@ -1001,6 +1143,14 @@ export default function CountersPage() {
                   cols={[
                     { header: "Device", cell: (s) => s.deviceId },
                     { header: "Operator", cell: (s) => s.operator },
+                    {
+                      header: "Session Event",
+                      cell: (s) => (
+                        <span className="text-xs text-zinc-300">
+                          {resolveEventLabel(s)}
+                        </span>
+                      ),
+                    },
                     { header: "Status", cell: (s) => <Badge value={s.status} /> },
                     { header: "Logged In", cell: (s) => fmtTime(s.loginAt) },
                     { header: "Last Active", cell: (s) => fmtTime(s.lastActivityAt || null) },
@@ -1024,6 +1174,7 @@ export default function CountersPage() {
                   cols={[
                     { header: "Attendee", cell: (e) => e.attendeeName || "Attendee" },
                     { header: "Order ID", cell: (e) => <span className="font-mono text-xs">{e.orderId || "—"}</span> },
+                    { header: "Scan ID", cell: (e) => <span className="font-mono text-xs text-[#9ef587]">{e.scanId || "—"}</span> },
                     { header: "Scanned At", cell: (e) => fmtTime(e.scannedAt) },
                   ]}
                 />
@@ -1043,7 +1194,7 @@ export default function CountersPage() {
                   }
                   empty="No attempts recorded at this counter."
                   cols={[
-                    { header: "Order ID", cell: (a) => <span className="font-mono text-xs">{a.submittedOrderId || "—"}</span> },
+                    { header: "Submitted Code", cell: (a) => <span className="font-mono text-xs">{a.submittedScanId || a.scanId || a.submittedOrderId || "—"}</span> },
                     { header: "Status", cell: (a) => <Badge value={a.status} /> },
                     { header: "Outcome", cell: (a) => (a.accepted ? <span className="text-xs text-[#9ef587] font-medium">Accepted</span> : <span className="text-xs text-rose-400 font-medium">Rejected</span>) },
                     { header: "Rejection Reason", cell: (a) => a.rejectionReason || "—" },

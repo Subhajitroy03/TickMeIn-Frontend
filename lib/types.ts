@@ -124,12 +124,23 @@ export interface ApiResponse<T = unknown> {
 // Counter Types
 // ----------------------------------------------------
 
+export interface CounterEventSummary {
+  id: string;
+  eventName?: string;
+  name?: string;
+  eventDate?: string;
+  status?: EventStatus;
+}
+
 export interface ApiCounter {
   id: string; // UUID
   counterId: string;
   deviceId: string;
   loginId: string;
   assignedOperator: string;
+  eventId?: string | null;
+  eventName?: string | null;
+  event?: CounterEventSummary | null;
   isEnabled: boolean;
   liveStatus: "ACTIVE" | "INACTIVE";
   allowMultipleSessions: boolean;
@@ -178,6 +189,7 @@ export interface CreateCounterInput {
   loginId: string;
   password: string;
   assignedOperator: string;
+  eventId: string;
   isEnabled?: boolean;
   allowMultipleSessions?: boolean;
 }
@@ -187,6 +199,7 @@ export interface UpdateCounterInput {
   deviceId?: string;
   loginId?: string;
   assignedOperator?: string;
+  eventId?: string;
   allowMultipleSessions?: boolean;
 }
 
@@ -195,6 +208,8 @@ export interface CounterSessionItem {
   status: string;
   deviceId: string;
   operator: string;
+  eventId?: string | null;
+  eventName?: string | null;
   loginIp?: string;
   loginAt: string;
   lastActivityAt?: string | null;
@@ -209,6 +224,7 @@ export interface CounterEntryItem {
   eventId?: string;
   eventName?: string;
   orderId?: string;
+  scanId?: string | null;
   attendeeName?: string;
   counterId: string;
   deviceId: string;
@@ -222,6 +238,8 @@ export interface CounterAttemptItem {
   accepted: boolean;
   rejectionReason?: string | null;
   submittedOrderId?: string;
+  submittedScanId?: string | null;
+  scanId?: string | null;
   attendeeId?: string;
   eventId?: string | null;
   eventName?: string | null;
@@ -280,6 +298,7 @@ export interface AttendeeRecentEntry {
   eventId?: string;
   eventName?: string;
   orderId: string;
+  scanId?: string | null;
   attendeeName: string;
   counterId: string;
   deviceId: string;
@@ -298,6 +317,8 @@ export interface AttendeeActivityRejectedAttempt {
   accepted: boolean;
   rejectionReason?: string | null;
   submittedOrderId: string;
+  submittedScanId?: string | null;
+  scanId?: string | null;
   attendeeId?: string | null;
   eventId?: string | null;
   eventName?: string | null;
@@ -405,6 +426,16 @@ export interface ImportPreviewResponse {
   validRowsTruncated: boolean;
 }
 
+export interface EventImportedRow {
+  rowNumber?: number;
+  id?: string;
+  attendeeId?: string;
+  orderId: string;
+  scanId?: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
 export interface ImportConfirmResponse {
   totalRows: number;
   imported: number;
@@ -412,7 +443,284 @@ export interface ImportConfirmResponse {
   failed: number;
   errors: string[];
   skippedRows: unknown[];
+  importedRows?: EventImportedRow[];
   alreadyConfirmed: boolean;
+}
+
+// ----------------------------------------------------
+// Event-Scoped Attendee Config, Fields, Order IDs, Attendees, Audit & Import Types
+// ----------------------------------------------------
+
+export type OrderIdPreset =
+  | "numeric"
+  | "alphanumeric"
+  | "prefix_sequential"
+  | "random_alphanumeric"
+  | "custom";
+
+export type OrderIdMethod = "random" | "sequential";
+
+export type CodeFormat = "BARCODE" | "QR";
+
+export interface OrderIdConfig {
+  preset: OrderIdPreset;
+  method: OrderIdMethod;
+  length: number;
+  uppercase: boolean;
+  lowercase: boolean;
+  numbers: boolean;
+  specialCharacters: boolean;
+  specialCharacterSet: string;
+  prefix: string;
+  separator: string;
+}
+
+export interface EventAttendeeConfig {
+  id: string;
+  orderIdConfig: OrderIdConfig;
+  codeFormat: CodeFormat;
+  attendeeSchemaVersion: number;
+  orderIdExcelAliases: string[];
+  nameExcelAliases: string[];
+}
+
+export interface UpdateEventAttendeeConfigInput {
+  orderIdConfig?: OrderIdConfig;
+  codeFormat?: CodeFormat;
+  orderIdExcelAliases?: string[];
+  nameExcelAliases?: string[];
+}
+
+export type AttendeeFieldDataType =
+  | "STRING"
+  | "NUMBER"
+  | "EMAIL"
+  | "DATE"
+  | "BOOLEAN"
+  | "SELECT"
+  | "MULTI_SELECT";
+
+export type AttendeeCustomValue = string | number | boolean | string[] | null;
+
+export interface AttendeeFieldDefinition {
+  id: string;
+  eventId: string;
+  fieldKey: string;
+  fieldName: string;
+  dataType: AttendeeFieldDataType;
+  isRequired: boolean;
+  excelAliases: string[];
+  options?: string[] | null;
+  defaultValue?: AttendeeCustomValue;
+  displayOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateAttendeeFieldInput {
+  fieldKey: string;
+  fieldName: string;
+  dataType: AttendeeFieldDataType;
+  isRequired?: boolean;
+  excelAliases?: string[];
+  options?: string[];
+  defaultValue?: AttendeeCustomValue;
+  displayOrder?: number;
+}
+
+export interface UpdateAttendeeFieldInput {
+  fieldName?: string;
+  dataType?: AttendeeFieldDataType;
+  isRequired?: boolean;
+  excelAliases?: string[];
+  options?: string[];
+  defaultValue?: AttendeeCustomValue;
+  displayOrder?: number;
+}
+
+export type OrderIdState = "RESERVED" | "ASSIGNED" | "VOID";
+
+export interface GenerateOrderIdsResponse {
+  eventId: string;
+  orderIds: string[];
+  state: OrderIdState;
+}
+
+export interface VoidOrderIdResponse {
+  eventId?: string;
+  orderId: string;
+  state: OrderIdState;
+}
+
+export interface EventAttendee {
+  id: string;
+  eventId?: string;
+  orderId: string;
+  scanId?: string;
+  name: string;
+  customValues?: Record<string, AttendeeCustomValue>;
+  archivedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  // Optional fallback fields for older payloads if present
+  company?: string | null;
+  contactNo?: string | null;
+  registrationType?: string | null;
+  email?: string | null;
+  mealPreference?: MealPreference | string | null;
+}
+
+export interface EventAttendeeDetailResponse extends EventAttendee {
+  entryStats?: AttendeeEntryStats;
+  recentEntries?: AttendeeRecentEntry[];
+}
+
+export interface EventAttendeeActivityResponse {
+  attendee: EventAttendee;
+  entries: {
+    items: AttendeeRecentEntry[];
+    pagination: {
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+    };
+  };
+  rejectedAttempts: AttendeeActivityRejectedAttempt[];
+}
+
+export interface ListEventAttendeesParams {
+  page?: number;
+  pageSize?: number;
+  q?: string;
+  orderId?: string;
+  name?: string;
+  contactNo?: string;
+  registrationType?: string;
+  includeArchived?: boolean;
+  fieldFilters?: Record<string, string | number | boolean>;
+  sortBy?: "orderId" | "name" | "company" | "registrationType" | "createdAt";
+  sortField?: string;
+  sortOrder?: "asc" | "desc";
+}
+
+export interface ListEventAttendeesResponse {
+  items: EventAttendee[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface CreateEventAttendeeInput {
+  orderId?: string;
+  name: string;
+  customValues?: Record<string, AttendeeCustomValue>;
+}
+
+export interface UpdateEventAttendeeInput {
+  orderId?: string;
+  name?: string;
+  customValues?: Record<string, AttendeeCustomValue>;
+}
+
+export interface RestoreEventAttendeeResponse {
+  attendee: EventAttendee;
+  restored: boolean;
+}
+
+export interface EventAuditItem {
+  id: string;
+  eventId: string;
+  actorId?: string | null;
+  actorIdentifier?: string | null;
+  action: string;
+  entityType: string;
+  entityId?: string | null;
+  before?: Record<string, unknown> | null;
+  after?: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface ListEventAuditParams {
+  page?: number;
+  pageSize?: number;
+  action?: string;
+  entityType?: string;
+  entityId?: string;
+}
+
+export interface ListEventAuditResponse {
+  items: EventAuditItem[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface EventImportPreviewRow {
+  rowNumber?: number;
+  orderId?: string | null;
+  scanId?: string;
+  name?: string;
+  firstName?: string;
+  lastName?: string;
+  customValues?: Record<string, AttendeeCustomValue>;
+  errors?: string[];
+  [key: string]: unknown;
+}
+
+export interface EventImportPreviewExistingRow {
+  rowNumber: number;
+  orderId: string;
+  name?: string;
+  reason?: string;
+  state?: string;
+}
+
+export interface EventImportPreviewResponse {
+  importId: string;
+  fileName: string;
+  expiresAt: string;
+  totalRows: number;
+  validCount: number;
+  existingCount: number;
+  invalidCount: number;
+  invalidRows: ImportPreviewInvalidRow[];
+  existingRows: EventImportPreviewExistingRow[];
+  validRows: EventImportPreviewRow[];
+  validRowsTruncated: boolean;
+  proposedMapping?: Record<string, string | null>;
+  unmappedColumns?: string[];
+}
+
+export interface EventImportHistoryItem {
+  id: string;
+  importId?: string;
+  eventId?: string;
+  fileName: string;
+  status: string;
+  totalRows: number;
+  validCount?: number;
+  existingCount?: number;
+  invalidCount?: number;
+  importedCount?: number;
+  imported?: number;
+  skippedCount?: number;
+  skipped?: number;
+  failedCount?: number;
+  failed?: number;
+  actorId?: string | null;
+  actorIdentifier?: string | null;
+  expiresAt?: string | null;
+  confirmedAt?: string | null;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 // ----------------------------------------------------
@@ -422,6 +730,7 @@ export interface ImportConfirmResponse {
 export interface CheckInEntryItem {
   entryId: string;
   orderId: string;
+  scanId?: string | null;
   attendeeName: string;
   company?: string | null;
   registrationType?: string | null;
@@ -472,6 +781,8 @@ export interface ScanAttemptItem {
   attemptId: string;
   attemptedAt: string;
   submittedOrderId: string;
+  submittedScanId?: string | null;
+  scanId?: string | null;
   result: ScanAttemptResult;
   status: string; // e.g. INVALID_CODE, EVENT_INACTIVE, COUNTER_INACTIVE, RATE_LIMITED, DUPLICATE, etc.
   rejectionReason?: string | null;

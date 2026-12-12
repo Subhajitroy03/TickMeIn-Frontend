@@ -6,6 +6,7 @@ import {
   BarChart3,
   CalendarDays,
   CheckCircle2,
+  Compass,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -18,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
+import GuidedTour, { hasRouteTour } from "./GuidedTour";
 import { fmtDate } from "@/lib/format";
 import {
   getAdminRoleDisplayName,
@@ -41,7 +43,9 @@ const NAV_ICONS: Record<string, ComponentType<{ className?: string }>> = {
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  const [tourSignal, setTourSignal] = useState(0);
   const { event, admin, logout } = useApp();
+  const showTourButton = hasRouteTour(path);
 
   const navItems = NAV_SECTIONS.filter((item) =>
     hasAnyPermission(admin, item.requiredAny)
@@ -172,7 +176,18 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               </h1>
             </div>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            {showTourButton && (
+              <button
+                type="button"
+                onClick={() => setTourSignal((n) => n + 1)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#9ef587]/25 bg-[#9ef587]/10 px-3 py-1 text-xs font-medium text-[#b5f9a3] transition-colors hover:border-[#9ef587]/45 hover:bg-[#9ef587]/20"
+                title="Start interactive route guide"
+              >
+                <Compass className="h-3.5 w-3.5 text-[#9ef587]" />
+                <span>Guide</span>
+              </button>
+            )}
             {canViewEvents &&
               (event?.eventDate ? (
                 <div className="hidden items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-[#b5f9a3] sm:flex">
@@ -195,6 +210,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
       </div>
+      <GuidedTour pathname={path} admin={admin} manualOpenSignal={tourSignal} />
     </div>
   );
 }

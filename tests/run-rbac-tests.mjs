@@ -18,7 +18,14 @@ const libFiles = fs
   .filter((name) => name.endsWith(".ts") && !name.endsWith(".d.ts"))
   .map((name) => path.posix.join("lib", name));
 
-const sourceFiles = [...libFiles, "tests/rbac.test.ts"];
+const testDir = path.join(projectRoot, "tests");
+const testFiles = fs
+  .readdirSync(testDir)
+  .filter((name) => name.endsWith(".test.ts"))
+  .sort()
+  .map((name) => path.posix.join("tests", name));
+
+const sourceFiles = [...libFiles, ...testFiles];
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tickmein-rbac-tests-"));
 
 try {
@@ -43,8 +50,10 @@ try {
     fs.writeFileSync(outAbsPath, result.outputText, "utf8");
   }
 
-  const compiledTestFile = path.join(tempDir, "tests", "rbac.test.js");
-  const testRun = spawnSync(process.execPath, ["--test", compiledTestFile], {
+  const compiledTestFiles = testFiles.map((relPath) =>
+    path.join(tempDir, relPath.replace(/\.ts$/, ".js"))
+  );
+  const testRun = spawnSync(process.execPath, ["--test", ...compiledTestFiles], {
     cwd: projectRoot,
     stdio: "inherit",
   });
@@ -55,5 +64,9 @@ try {
 
   process.exitCode = testRun.status ?? 1;
 } finally {
-  fs.rmSync(tempDir, { recursive: true, force: true });
+  try {
+    fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  } catch {
+    // Ignore transient Windows temp cleanup locks after test exit
+  }
 }

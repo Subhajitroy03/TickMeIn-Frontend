@@ -60,7 +60,11 @@ const ACTION_ORDER = [
   "view",
   "create",
   "update",
+  "restore",
   "delete",
+  "configure",
+  "manage_fields",
+  "generate_ids",
   "import",
   "export",
   "manage",
@@ -81,6 +85,7 @@ function formatActionLabel(action: string): string {
   const trimmed = action.trim();
   if (!trimmed) return "";
   if (trimmed === "*") return "All Actions";
+  if (trimmed.toLowerCase() === "generate_ids") return "Generate IDs";
   return trimmed
     .split(/[_-]+/)
     .filter(Boolean)
@@ -1143,7 +1148,7 @@ export default function AccountRolesPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2" data-tour="roles-tabs">
           {hasRolesTab && (
             <button
               type="button"
@@ -1711,7 +1716,7 @@ export default function AccountRolesPage() {
                         <UserCog className="h-5 w-5" />
                       </div>
                       <div>
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2" data-tour="roles-tabs">
                           <h3 className="text-base font-bold text-white">
                             {inspectRole.name}
                           </h3>

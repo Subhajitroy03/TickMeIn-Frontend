@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -287,7 +287,7 @@ export default function ScansPage() {
   return (
     <div className="space-y-6">
       {/* Tab Switcher */}
-      <div className="flex flex-wrap gap-2 border-b border-white/[0.08] pb-3">
+      <div className="flex flex-wrap gap-2 border-b border-white/[0.08] pb-3" data-tour="scans-tabs">
         <button
           className={`btn py-2 px-4 text-sm font-semibold transition-all ${activeTab === "all"
               ? "btn-primary"
@@ -323,7 +323,7 @@ export default function ScansPage() {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="card p-4 space-y-3">
+      <div className="card p-4 space-y-3" data-tour="scans-filters">
         <form onSubmit={handleSearchSubmit} className="flex flex-wrap items-center gap-3">
           <div className="relative min-w-64 flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
@@ -503,11 +503,18 @@ export default function ScansPage() {
               ),
             },
             {
-              header: "Submitted Order ID",
+              header: "Order / Scan ID",
               cell: (a) => (
-                <code className="rounded-lg border border-white/[0.08] bg-white/[0.06] px-2 py-0.5 font-mono text-xs font-semibold text-zinc-100">
-                  {a.submittedOrderId}
-                </code>
+                <div className="flex flex-col gap-1">
+                  <code className="w-fit rounded-lg border border-white/[0.08] bg-white/[0.06] px-2 py-0.5 font-mono text-xs font-semibold text-zinc-100">
+                    {a.submittedOrderId}
+                  </code>
+                  {(a.submittedScanId || a.scanId) && (
+                    <code className="w-fit rounded-lg border border-emerald-400/20 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#9ef587]">
+                      {a.submittedScanId || a.scanId}
+                    </code>
+                  )}
+                </div>
               ),
             },
             {
@@ -691,6 +698,16 @@ export default function ScansPage() {
                 ],
                 ["Attempted At", fmtTime(selectedAttempt.attemptedAt)],
                 ["Submitted Order ID", <code key="so" className="font-mono text-xs font-semibold">{selectedAttempt.submittedOrderId}</code>],
+                ...(selectedAttempt.submittedScanId || selectedAttempt.scanId
+                  ? [
+                      [
+                        "Submitted Scan ID",
+                        <code key="ss" className="font-mono text-xs font-semibold text-[#9ef587]">
+                          {selectedAttempt.submittedScanId || selectedAttempt.scanId}
+                        </code>,
+                      ] as [string, ReactNode],
+                    ]
+                  : []),
                 [
                   "Status Code",
                   <span key="sc" className="font-mono text-xs font-bold text-zinc-100">

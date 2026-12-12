@@ -13,13 +13,23 @@ import type {
   ApiRole,
   AttendeeActivityResponse,
   AttendeeDetailResponse,
+  AttendeeFieldDefinition,
   CheckInEntryItem,
   CounterActivityResponse,
   CreateAdminUserInput,
+  CreateAttendeeFieldInput,
   CreateAttendeeInput,
   CreateCounterInput,
+  CreateEventAttendeeInput,
   CreateEventInput,
   CreateRoleInput,
+  EventAttendee,
+  EventAttendeeActivityResponse,
+  EventAttendeeConfig,
+  EventAttendeeDetailResponse,
+  EventImportHistoryItem,
+  EventImportPreviewResponse,
+  GenerateOrderIdsResponse,
   ImportConfirmResponse,
   ImportPreviewResponse,
   ListAttendeesParams,
@@ -28,15 +38,24 @@ import type {
   ListCheckInEntriesResponse,
   ListCountersParams,
   ListCountersResponse,
+  ListEventAttendeesParams,
+  ListEventAttendeesResponse,
+  ListEventAuditParams,
+  ListEventAuditResponse,
   ListScanAttemptsParams,
   ListScanAttemptsResponse,
   LoginResponseData,
   ScanAttemptItem,
   UpdateAdminUserInput,
+  UpdateAttendeeFieldInput,
   UpdateAttendeeInput,
   UpdateCounterInput,
+  UpdateEventAttendeeConfigInput,
+  UpdateEventAttendeeInput,
   UpdateEventInput,
   UpdateRoleInput,
+  VoidOrderIdResponse,
+  RestoreEventAttendeeResponse,
   EventStatus,
   ReportSummaryData,
   ConsolidatedAttendeeItem,
@@ -54,13 +73,15 @@ export class ApiError extends Error {
   code?: string;
   details?: unknown;
   retryAfter?: number;
+  rawError?: unknown;
 
   constructor(
     message: string,
     status: number,
     code?: string,
     details?: unknown,
-    retryAfter?: number
+    retryAfter?: number,
+    rawError?: unknown
   ) {
     super(message);
     this.name = "ApiError";
@@ -68,7 +89,30 @@ export class ApiError extends Error {
     this.code = code;
     this.details = details;
     this.retryAfter = retryAfter;
+    this.rawError = rawError;
   }
+}
+
+export function formatApiErrorDetails(details: unknown): string[] {
+  if (!Array.isArray(details)) return [];
+  return details
+    .map((item) => {
+      if (typeof item === "string") return item;
+      if (item && typeof item === "object") {
+        const obj = item as { path?: unknown; field?: unknown; message?: unknown };
+        const path =
+          typeof obj.path === "string"
+            ? obj.path
+            : typeof obj.field === "string"
+            ? obj.field
+            : "";
+        const msg = typeof obj.message === "string" ? obj.message : "";
+        if (path && msg) return `${path}: ${msg}`;
+        if (msg) return msg;
+      }
+      return JSON.stringify(item);
+    })
+    .filter(Boolean);
 }
 
 export function getApiBaseUrl(): string {
@@ -162,7 +206,7 @@ async function request<T>(endpoint: string, options: RequestOptions = {}): Promi
       notifyUnauthorized();
     }
 
-    throw new ApiError(message, status, errorCode, details, retryAfter);
+    throw new ApiError(message, status, errorCode, details, retryAfter, json);
   }
 
   if (!json) {
@@ -474,6 +518,7 @@ export async function createCounter(payload: CreateCounterInput): Promise<{ coun
     loginId: payload.loginId.trim(),
     password: payload.password,
     assignedOperator: payload.assignedOperator.trim(),
+    eventId: payload.eventId.trim(),
   };
   if (payload.isEnabled !== undefined) {
     body.isEnabled = payload.isEnabled;
@@ -506,6 +551,9 @@ export async function updateCounter(
   }
   if (payload.assignedOperator !== undefined && payload.assignedOperator.trim()) {
     body.assignedOperator = payload.assignedOperator.trim();
+  }
+  if (payload.eventId !== undefined && payload.eventId.trim()) {
+    body.eventId = payload.eventId.trim();
   }
   if (payload.allowMultipleSessions !== undefined) {
     body.allowMultipleSessions = payload.allowMultipleSessions;
@@ -762,7 +810,11 @@ async function downloadAuthenticatedBlob(
     }
   }
 
-  if (typeof window !== "undefined") {
+  if (
+    typeof window !== "undefined" &&
+    typeof document !== "undefined" &&
+    typeof window.URL?.createObjectURL === "function"
+  ) {
     const objectUrl = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = objectUrl;
@@ -774,10 +826,483 @@ async function downloadAuthenticatedBlob(
   }
 }
 
+/** @deprecated Legacy global attendee export retained only for compatibility. Use downloadEventAttendeesExport instead. */
 export async function downloadAttendeeExcelExport(): Promise<void> {
   return downloadAuthenticatedBlob(
     "/admin/export/attendees",
     "attendees.xlsx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/octet-stream"
+  );
+}
+
+// ----------------------------------------------------
+// Event-Scoped Attendee Configuration APIs
+// ----------------------------------------------------
+
+export async function getEventAttendeeConfig(eventId: string): Promise<EventAttendeeConfig> {
+  const res = await request<EventAttendeeConfig>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendee-config`,
+    {
+      method: "GET",
+      requiresAuth: true,
+    }
+  );
+  return res.data;
+}
+
+export async function updateEventAttendeeConfig(
+  eventId: string,
+  payload: UpdateEventAttendeeConfigInput
+): Promise<{ config: EventAttendeeConfig; message: string }> {
+  const body: Record<string, unknown> = {};
+  if (payload.orderIdConfig !== undefined) {
+    body.orderIdConfig = {
+      preset: payload.orderIdConfig.preset,
+      method: payload.orderIdConfig.method,
+      length: payload.orderIdConfig.length,
+      uppercase: payload.orderIdConfig.uppercase,
+      lowercase: payload.orderIdConfig.lowercase,
+      numbers: payload.orderIdConfig.numbers,
+      specialCharacters: payload.orderIdConfig.specialCharacters,
+      specialCharacterSet: payload.orderIdConfig.specialCharacterSet,
+      prefix: payload.orderIdConfig.prefix,
+      separator: payload.orderIdConfig.separator,
+    };
+  }
+  if (payload.codeFormat !== undefined) {
+    body.codeFormat = payload.codeFormat;
+  }
+  if (payload.orderIdExcelAliases !== undefined) {
+    body.orderIdExcelAliases = payload.orderIdExcelAliases;
+  }
+  if (payload.nameExcelAliases !== undefined) {
+    body.nameExcelAliases = payload.nameExcelAliases;
+  }
+
+  const res = await request<EventAttendeeConfig>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendee-config`,
+    {
+      method: "PUT",
+      body: JSON.stringify(body),
+      requiresAuth: true,
+    }
+  );
+  return { config: res.data, message: res.message };
+}
+
+// ----------------------------------------------------
+// Event-Scoped Dynamic Attendee Fields APIs
+// ----------------------------------------------------
+
+export async function listAttendeeFields(
+  eventId: string,
+  includeArchived = false
+): Promise<AttendeeFieldDefinition[]> {
+  const qs = includeArchived ? "?includeArchived=true" : "";
+  const res = await request<AttendeeFieldDefinition[] | { items?: AttendeeFieldDefinition[] }>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendee-fields${qs}`,
+    {
+      method: "GET",
+      requiresAuth: true,
+    }
+  );
+  if (Array.isArray(res.data)) return res.data;
+  if (res.data && Array.isArray(res.data.items)) return res.data.items;
+  return [];
+}
+
+export async function createAttendeeField(
+  eventId: string,
+  payload: CreateAttendeeFieldInput
+): Promise<{ field: AttendeeFieldDefinition; message: string }> {
+  const isChoiceType = payload.dataType === "SELECT" || payload.dataType === "MULTI_SELECT";
+  const body: Record<string, unknown> = {
+    fieldKey: payload.fieldKey.trim(),
+    fieldName: payload.fieldName.trim(),
+    dataType: payload.dataType,
+    isRequired: payload.isRequired ?? false,
+    excelAliases: payload.excelAliases ?? [],
+    displayOrder: payload.displayOrder ?? 0,
+  };
+  if (isChoiceType) {
+    body.options = payload.options ?? [];
+  }
+  if (payload.defaultValue !== undefined && payload.defaultValue !== null) {
+    body.defaultValue = payload.defaultValue;
+  }
+
+  const res = await request<AttendeeFieldDefinition>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendee-fields`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      requiresAuth: true,
+    }
+  );
+  return { field: res.data, message: res.message };
+}
+
+export async function updateAttendeeField(
+  eventId: string,
+  fieldId: string,
+  payload: UpdateAttendeeFieldInput
+): Promise<{ field: AttendeeFieldDefinition; message: string }> {
+  const body: Record<string, unknown> = {};
+  if (payload.fieldName !== undefined) body.fieldName = payload.fieldName.trim();
+  if (payload.dataType !== undefined) body.dataType = payload.dataType;
+  if (payload.isRequired !== undefined) body.isRequired = payload.isRequired;
+  if (payload.excelAliases !== undefined) body.excelAliases = payload.excelAliases;
+  if (payload.displayOrder !== undefined) body.displayOrder = payload.displayOrder;
+
+  const isChoiceType =
+    payload.dataType === undefined ||
+    payload.dataType === "SELECT" ||
+    payload.dataType === "MULTI_SELECT";
+  if (payload.options !== undefined && isChoiceType) {
+    body.options = payload.options;
+  }
+  if (payload.defaultValue !== undefined) {
+    body.defaultValue = payload.defaultValue;
+  }
+
+  const res = await request<AttendeeFieldDefinition>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendee-fields/${encodeURIComponent(fieldId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      requiresAuth: true,
+    }
+  );
+  return { field: res.data, message: res.message };
+}
+
+export async function reorderAttendeeFields(
+  eventId: string,
+  fieldKeys: string[]
+): Promise<{ fields: AttendeeFieldDefinition[]; message: string }> {
+  const res = await request<AttendeeFieldDefinition[] | { items?: AttendeeFieldDefinition[] }>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendee-fields/order`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ fieldKeys }),
+      requiresAuth: true,
+    }
+  );
+  const fields = Array.isArray(res.data)
+    ? res.data
+    : res.data && Array.isArray(res.data.items)
+    ? res.data.items
+    : [];
+  return { fields, message: res.message };
+}
+
+export async function archiveAttendeeField(
+  eventId: string,
+  fieldId: string
+): Promise<{ field: AttendeeFieldDefinition; message: string }> {
+  const res = await request<AttendeeFieldDefinition>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendee-fields/${encodeURIComponent(fieldId)}/archive`,
+    {
+      method: "POST",
+      requiresAuth: true,
+    }
+  );
+  return { field: res.data, message: res.message };
+}
+
+export async function restoreAttendeeField(
+  eventId: string,
+  fieldId: string
+): Promise<{ field: AttendeeFieldDefinition; message: string }> {
+  const res = await request<AttendeeFieldDefinition>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendee-fields/${encodeURIComponent(fieldId)}/restore`,
+    {
+      method: "POST",
+      requiresAuth: true,
+    }
+  );
+  return { field: res.data, message: res.message };
+}
+
+// ----------------------------------------------------
+// Event-Scoped Order ID Generation & Management APIs
+// ----------------------------------------------------
+
+export async function generateEventOrderIds(
+  eventId: string,
+  count: number
+): Promise<{ result: GenerateOrderIdsResponse; message: string }> {
+  const res = await request<GenerateOrderIdsResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/order-ids/generate`,
+    {
+      method: "POST",
+      body: JSON.stringify({ count }),
+      requiresAuth: true,
+    }
+  );
+  return { result: res.data, message: res.message };
+}
+
+export async function voidEventOrderId(
+  eventId: string,
+  orderId: string
+): Promise<{ result: VoidOrderIdResponse; message: string }> {
+  const res = await request<VoidOrderIdResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/order-ids/${encodeURIComponent(orderId)}/void`,
+    {
+      method: "POST",
+      requiresAuth: true,
+    }
+  );
+  return { result: res.data, message: res.message };
+}
+
+// ----------------------------------------------------
+// Event-Scoped Attendee Management APIs
+// ----------------------------------------------------
+
+export async function listEventAttendees(
+  eventId: string,
+  params: ListEventAttendeesParams = {}
+): Promise<ListEventAttendeesResponse> {
+  const query = new URLSearchParams();
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.pageSize !== undefined) query.set("pageSize", String(params.pageSize));
+  if (params.q && params.q.trim()) query.set("q", params.q.trim());
+  if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
+  if (params.name && params.name.trim()) query.set("name", params.name.trim());
+  if (params.contactNo && params.contactNo.trim()) query.set("contactNo", params.contactNo.trim());
+  if (params.registrationType && params.registrationType.trim()) {
+    query.set("registrationType", params.registrationType.trim());
+  }
+  if (params.includeArchived !== undefined) {
+    query.set("includeArchived", params.includeArchived ? "true" : "false");
+  }
+  if (params.fieldFilters && Object.keys(params.fieldFilters).length > 0) {
+    query.set("fieldFilters", JSON.stringify(params.fieldFilters));
+  }
+  // sortBy and sortField are mutually exclusive per backend contract
+  if (params.sortField && params.sortField.trim()) {
+    query.set("sortField", params.sortField.trim());
+  } else if (params.sortBy) {
+    query.set("sortBy", params.sortBy);
+  }
+  if (params.sortOrder) query.set("sortOrder", params.sortOrder);
+
+  const qs = query.toString();
+  const base = `/admin/events/${encodeURIComponent(eventId)}/attendees`;
+  const endpoint = qs ? `${base}?${qs}` : base;
+  const res = await request<ListEventAttendeesResponse>(endpoint, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function getEventAttendee(
+  eventId: string,
+  attendeeId: string
+): Promise<EventAttendeeDetailResponse> {
+  const res = await request<EventAttendeeDetailResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendees/${encodeURIComponent(attendeeId)}`,
+    {
+      method: "GET",
+      requiresAuth: true,
+    }
+  );
+  return res.data;
+}
+
+export async function createEventAttendee(
+  eventId: string,
+  payload: CreateEventAttendeeInput
+): Promise<{ attendee: EventAttendee; message: string }> {
+  const body: Record<string, unknown> = {
+    name: payload.name.trim(),
+  };
+  const trimmedOrderId = payload.orderId?.trim();
+  if (trimmedOrderId) {
+    body.orderId = trimmedOrderId;
+  }
+  if (payload.customValues && Object.keys(payload.customValues).length > 0) {
+    body.customValues = payload.customValues;
+  }
+
+  const res = await request<EventAttendee>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendees`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      requiresAuth: true,
+    }
+  );
+  return { attendee: res.data, message: res.message };
+}
+
+export async function updateEventAttendee(
+  eventId: string,
+  attendeeId: string,
+  payload: UpdateEventAttendeeInput
+): Promise<{ attendee: EventAttendee; message: string }> {
+  const body: Record<string, unknown> = {};
+  if (payload.orderId !== undefined) body.orderId = payload.orderId.trim();
+  if (payload.name !== undefined) body.name = payload.name.trim();
+  if (payload.customValues !== undefined) body.customValues = payload.customValues;
+
+  const res = await request<EventAttendee>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendees/${encodeURIComponent(attendeeId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(body),
+      requiresAuth: true,
+    }
+  );
+  return { attendee: res.data, message: res.message };
+}
+
+export async function archiveEventAttendee(
+  eventId: string,
+  attendeeId: string
+): Promise<{ archived: boolean; message: string }> {
+  const res = await request<{ archived?: boolean; deleted?: boolean }>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendees/${encodeURIComponent(attendeeId)}`,
+    {
+      method: "DELETE",
+      requiresAuth: true,
+    }
+  );
+  return { archived: Boolean(res.data?.archived ?? res.data?.deleted ?? true), message: res.message };
+}
+
+export async function restoreEventAttendee(
+  eventId: string,
+  attendeeId: string
+): Promise<{ result: RestoreEventAttendeeResponse; message: string }> {
+  const res = await request<RestoreEventAttendeeResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendees/${encodeURIComponent(attendeeId)}/restore`,
+    {
+      method: "POST",
+      requiresAuth: true,
+    }
+  );
+  return { result: res.data, message: res.message };
+}
+
+export async function getEventAttendeeActivity(
+  eventId: string,
+  attendeeId: string,
+  page = 1,
+  pageSize = 25
+): Promise<EventAttendeeActivityResponse> {
+  const res = await request<EventAttendeeActivityResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendees/${encodeURIComponent(attendeeId)}/activity?page=${page}&pageSize=${pageSize}`,
+    {
+      method: "GET",
+      requiresAuth: true,
+    }
+  );
+  return res.data;
+}
+
+export async function listEventAudit(
+  eventId: string,
+  params: ListEventAuditParams = {}
+): Promise<ListEventAuditResponse> {
+  const query = new URLSearchParams();
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.pageSize !== undefined) query.set("pageSize", String(params.pageSize));
+  if (params.action && params.action.trim()) query.set("action", params.action.trim());
+  if (params.entityType && params.entityType.trim()) {
+    query.set("entityType", params.entityType.trim());
+  }
+  if (params.entityId && params.entityId.trim()) {
+    query.set("entityId", params.entityId.trim());
+  }
+
+  const qs = query.toString();
+  const base = `/admin/events/${encodeURIComponent(eventId)}/audit`;
+  const endpoint = qs ? `${base}?${qs}` : base;
+  const res = await request<ListEventAuditResponse>(endpoint, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function importEventAttendeesPreview(
+  eventId: string,
+  file: File,
+  mapping?: Record<string, string>
+): Promise<EventImportPreviewResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (mapping && Object.keys(mapping).length > 0) {
+    formData.append("mapping", JSON.stringify(mapping));
+  }
+
+  const res = await request<EventImportPreviewResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendees/import/preview`,
+    {
+      method: "POST",
+      body: formData,
+      requiresAuth: true,
+    }
+  );
+  return res.data;
+}
+
+export async function importEventAttendeesConfirm(
+  eventId: string,
+  importId: string
+): Promise<ImportConfirmResponse> {
+  const res = await request<ImportConfirmResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendees/import/confirm`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        importId,
+        confirm: true,
+      }),
+      requiresAuth: true,
+    }
+  );
+  return res.data;
+}
+
+export async function listEventImportHistory(
+  eventId: string
+): Promise<EventImportHistoryItem[]> {
+  const res = await request<EventImportHistoryItem[] | { items?: EventImportHistoryItem[] }>(
+    `/admin/events/${encodeURIComponent(eventId)}/attendees/import/history`,
+    {
+      method: "GET",
+      requiresAuth: true,
+    }
+  );
+  if (Array.isArray(res.data)) return res.data;
+  if (res.data && Array.isArray(res.data.items)) return res.data.items;
+  return [];
+}
+
+export async function downloadEventAttendeesExport(
+  eventId: string,
+  options: {
+    includeArchivedAttendees?: boolean;
+    includeArchivedFields?: boolean;
+  } = {}
+): Promise<void> {
+  const query = new URLSearchParams();
+  if (options.includeArchivedAttendees) {
+    query.set("includeArchivedAttendees", "true");
+  }
+  if (options.includeArchivedFields) {
+    query.set("includeArchivedFields", "true");
+  }
+  const qs = query.toString();
+  const base = `/admin/events/${encodeURIComponent(eventId)}/attendees/export`;
+  return downloadAuthenticatedBlob(
+    qs ? `${base}?${qs}` : base,
+    "event-attendees.xlsx",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/octet-stream"
   );
 }

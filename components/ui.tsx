@@ -44,6 +44,19 @@ const tones: Record<string, string> = {
   Completed: "bg-white/[0.06] text-zinc-300 ring-white/10",
   System: "bg-amber-500/15 text-amber-300 ring-amber-400/25",
   Owner: "bg-emerald-500/15 text-[#9ef587] ring-emerald-400/25",
+  RESERVED: "bg-sky-500/15 text-sky-300 ring-sky-400/25",
+  ASSIGNED: "bg-emerald-500/15 text-[#9ef587] ring-emerald-400/25",
+  VOID: "bg-rose-500/15 text-rose-300 ring-rose-400/25",
+  Archived: "bg-amber-500/15 text-amber-300 ring-amber-400/25",
+  ARCHIVED: "bg-amber-500/15 text-amber-300 ring-amber-400/25",
+  COMPLETED: "bg-emerald-500/15 text-[#9ef587] ring-emerald-400/25",
+  CONFIRMED: "bg-emerald-500/15 text-[#9ef587] ring-emerald-400/25",
+  FAILED: "bg-rose-500/15 text-rose-300 ring-rose-400/25",
+  EXPIRED: "bg-white/[0.06] text-zinc-400 ring-white/10",
+  PENDING: "bg-sky-500/15 text-sky-300 ring-sky-400/25",
+  PARTIAL: "bg-amber-500/15 text-amber-300 ring-amber-400/25",
+  Yes: "bg-emerald-500/15 text-[#9ef587] ring-emerald-400/25",
+  No: "bg-white/[0.06] text-zinc-400 ring-white/10",
 };
 export function Badge({ value }: { value: string }) {
   return (
@@ -84,6 +97,7 @@ export function useDelay(ms = 350) {
 }
 
 export interface Col<T> {
+  key?: string;
   header: string;
   cell: (r: T) => ReactNode;
   className?: string;
@@ -265,20 +279,22 @@ export function Table<T>({
   const isActionHeader = (header: string) => /^(action|actions)$/i.test(header.trim());
 
   // Extract string values for every row x column once per rows/cols update
+  const colId = (c: Col<T>) => c.key ?? c.header;
   const rowCache = useMemo(() => {
     return rows.map((row) => {
       const key = rowKey(row);
       const textByHeader: Record<string, string> = {};
       const sortByHeader: Record<string, string | number> = {};
       for (const col of cols) {
+        const cid = colId(col);
         if (isActionHeader(col.header)) {
-          textByHeader[col.header] = "";
-          sortByHeader[col.header] = "";
+          textByHeader[cid] = "";
+          sortByHeader[cid] = "";
           continue;
         }
         const extracted = col.filterValue ? col.filterValue(row) : extractCellText(col.cell(row));
-        textByHeader[col.header] = extracted;
-        sortByHeader[col.header] = col.sortValue ? col.sortValue(row) : extracted;
+        textByHeader[cid] = extracted;
+        sortByHeader[cid] = col.sortValue ? col.sortValue(row) : extracted;
       }
       return { row, key, textByHeader, sortByHeader };
     });
@@ -288,31 +304,32 @@ export function Table<T>({
   const colUniqueValues = useMemo(() => {
     const map: Record<string, string[]> = {};
     for (const col of cols) {
+      const cid = colId(col);
       if (isActionHeader(col.header) || col.filterable === false) continue;
       const set = new Set<string>();
       for (const item of rowCache) {
-        const val = (item.textByHeader[col.header] || "").trim();
+        const val = (item.textByHeader[cid] || "").trim();
         if (val && val !== "—") set.add(val);
         if (set.size > 14) break;
       }
       if (set.size >= 2 && set.size <= 14) {
-        map[col.header] = Array.from(set).sort((a, b) => a.localeCompare(b));
+        map[cid] = Array.from(set).sort((a, b) => a.localeCompare(b));
       }
     }
     return map;
   }, [rowCache, cols]);
 
-  const validHeaders = useMemo(() => new Set(cols.map((c) => c.header)), [cols]);
+  const validHeaders = useMemo(() => new Set(cols.map((c) => colId(c))), [cols]);
 
   const visibleCols = useMemo(() => {
-    const active = cols.filter((c) => !hiddenCols.has(c.header));
+    const active = cols.filter((c) => !hiddenCols.has(colId(c)));
     return active.length > 0 ? active : cols;
   }, [cols, hiddenCols]);
 
   const processedItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     const activeColFilters = Object.entries(colFilters).filter(
-      ([header, v]) => validHeaders.has(header) && v.trim() !== ""
+      ([cid, v]) => validHeaders.has(cid) && v.trim() !== ""
     );
 
     let filtered = rowCache.filter((item) => {
@@ -321,7 +338,7 @@ export function Table<T>({
       if (q) {
         const rowHaystack = visibleCols
           .filter((c) => !isActionHeader(c.header))
-          .map((c) => item.textByHeader[c.header] || "")
+          .map((c) => item.textByHeader[colId(c)] || "")
           .join(" ")
           .toLowerCase();
         const matches = rowHaystack.includes(q);
@@ -329,10 +346,10 @@ export function Table<T>({
         if (filterMode === "exclude" && matches) return false;
       }
 
-      for (const [header, filterVal] of activeColFilters) {
-        const cellVal = (item.textByHeader[header] || "").trim().toLowerCase();
+      for (const [cid, filterVal] of activeColFilters) {
+        const cellVal = (item.textByHeader[cid] || "").trim().toLowerCase();
         const target = filterVal.trim().toLowerCase();
-        if (colUniqueValues[header]) {
+        if (colUniqueValues[cid]) {
           if (cellVal !== target) return false;
         } else if (!cellVal.includes(target)) {
           return false;
@@ -373,14 +390,14 @@ export function Table<T>({
     setSortConfig(null);
   };
 
-  const toggleCol = (header: string) => {
+  const toggleCol = (cid: string) => {
     setHiddenCols((prev) => {
       const next = new Set(prev);
-      if (next.has(header)) {
-        next.delete(header);
+      if (next.has(cid)) {
+        next.delete(cid);
       } else {
-        const remaining = cols.filter((c) => !next.has(c.header) && c.header !== header);
-        if (remaining.length > 0) next.add(header);
+        const remaining = cols.filter((c) => !next.has(colId(c)) && colId(c) !== cid);
+        if (remaining.length > 0) next.add(cid);
       }
       return next;
     });
@@ -446,7 +463,7 @@ export function Table<T>({
     const csvRows = processedItems.map((item) => {
       const out: Record<string, string> = {};
       for (const col of exportCols) {
-        out[col.header] = item.textByHeader[col.header] || "";
+        out[col.header] = item.textByHeader[colId(col)] || "";
       }
       return out;
     });
@@ -600,12 +617,13 @@ export function Table<T>({
                   </div>
                   <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-0.5 pr-0.5">
                     {cols.map((col) => {
-                      const isVisible = !hiddenCols.has(col.header);
+                      const cid = colId(col);
+                      const isVisible = !hiddenCols.has(cid);
                       return (
                         <button
-                          key={col.header}
+                          key={cid}
                           type="button"
-                          onClick={() => toggleCol(col.header)}
+                          onClick={() => toggleCol(cid)}
                           className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs text-zinc-200 transition-colors hover:bg-white/[0.07]"
                         >
                           <span className="truncate">{col.header}</span>
@@ -751,14 +769,15 @@ export function Table<T>({
                 </th>
               )}
               {visibleCols.map((c) => {
+                const cid = colId(c);
                 const canSort = c.sortable !== false && !isActionHeader(c.header);
-                const sorted = sortConfig?.header === c.header ? sortConfig.dir : null;
+                const sorted = sortConfig?.header === cid ? sortConfig.dir : null;
                 return (
-                  <th key={c.header} className={`th ${c.className ?? ""}`} scope="col">
+                  <th key={cid} className={`th ${c.className ?? ""}`} scope="col">
                     {canSort ? (
                       <button
                         type="button"
-                        onClick={() => toggleSort(c.header)}
+                        onClick={() => toggleSort(cid)}
                         className={`inline-flex items-center gap-1.5 rounded-md py-0.5 transition-colors ${
                           sorted ? "text-[#9ef587]" : "text-zinc-400 hover:text-zinc-100"
                         }`}
@@ -785,16 +804,17 @@ export function Table<T>({
               <tr className="bg-black/25">
                 {pickMode && <th className="border-b border-white/[0.07] px-2 py-2" />}
                 {visibleCols.map((c) => {
+                  const cid = colId(c);
                   const canFilter = c.filterable !== false && !isActionHeader(c.header);
-                  const uniqueVals = colUniqueValues[c.header];
-                  const currentVal = colFilters[c.header] || "";
+                  const uniqueVals = colUniqueValues[cid];
+                  const currentVal = colFilters[cid] || "";
                   return (
-                    <th key={`${c.header}-filter`} className="border-b border-white/[0.07] px-3 py-2 font-normal">
+                    <th key={`${cid}-filter`} className="border-b border-white/[0.07] px-3 py-2 font-normal">
                       {!canFilter ? null : uniqueVals ? (
                         <select
                           value={currentVal}
                           onChange={(e) =>
-                            setColFilters((prev) => ({ ...prev, [c.header]: e.target.value }))
+                            setColFilters((prev) => ({ ...prev, [cid]: e.target.value }))
                           }
                           className="w-full min-w-[90px] rounded-lg border border-white/10 bg-black/45 px-2 py-1 text-xs text-zinc-200 focus:border-[#9ef587]/60 focus:outline-none"
                           aria-label={`Filter ${c.header}`}
@@ -811,7 +831,7 @@ export function Table<T>({
                           type="text"
                           value={currentVal}
                           onChange={(e) =>
-                            setColFilters((prev) => ({ ...prev, [c.header]: e.target.value }))
+                            setColFilters((prev) => ({ ...prev, [cid]: e.target.value }))
                           }
                           placeholder="Filter..."
                           className="w-full min-w-[90px] rounded-lg border border-white/10 bg-black/45 px-2.5 py-1 text-xs text-zinc-200 placeholder:text-zinc-500 focus:border-[#9ef587]/60 focus:outline-none"
@@ -835,7 +855,7 @@ export function Table<T>({
                     </td>
                   )}
                   {visibleCols.map((c) => (
-                    <td key={c.header} className={`td ${c.className ?? ""}`}>
+                    <td key={colId(c)} className={`td ${c.className ?? ""}`}>
                       <div className="h-3.5 w-full max-w-24 animate-pulse rounded-md bg-gradient-to-r from-white/[0.05] via-emerald-300/10 to-white/[0.05]" />
                     </td>
                   ))}
@@ -882,7 +902,7 @@ export function Table<T>({
                       </td>
                     )}
                     {visibleCols.map((c) => (
-                      <td key={c.header} className={`td ${c.className ?? ""}`}>
+                      <td key={colId(c)} className={`td ${c.className ?? ""}`}>
                         {c.cell(row)}
                       </td>
                     ))}

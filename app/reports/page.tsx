@@ -297,6 +297,7 @@ export default function ReportsPage() {
       <div
         role="tablist"
         aria-label="Report category"
+        data-tour="reports-tabs"
         className="flex flex-wrap gap-2 border-b border-white/[0.08] pb-3"
       >
         {CATS.map((c) => (
