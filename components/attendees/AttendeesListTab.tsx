@@ -112,11 +112,13 @@ export default function AttendeesListTab({
   const [appliedSearch, setAppliedSearch] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [orderIdFilter, setOrderIdFilter] = useState("");
+  const [scanIdFilter, setScanIdFilter] = useState("");
   const [nameFilter, setNameFilter] = useState("");
   const [contactNoFilter, setContactNoFilter] = useState("");
   const [regTypeFilter, setRegTypeFilter] = useState("");
   const [appliedFixedFilters, setAppliedFixedFilters] = useState({
     orderId: "",
+    scanId: "",
     name: "",
     contactNo: "",
     registrationType: "",
@@ -200,10 +202,17 @@ export default function AttendeesListTab({
     setSearch("");
     setAppliedSearch("");
     setOrderIdFilter("");
+    setScanIdFilter("");
     setNameFilter("");
     setContactNoFilter("");
     setRegTypeFilter("");
-    setAppliedFixedFilters({ orderId: "", name: "", contactNo: "", registrationType: "" });
+    setAppliedFixedFilters({
+      orderId: "",
+      scanId: "",
+      name: "",
+      contactNo: "",
+      registrationType: "",
+    });
     setDynamicFilterDraft({});
     setAppliedDynamicFilters({});
     setFilterError(null);
@@ -238,6 +247,7 @@ export default function AttendeesListTab({
           pageSize,
           q: appliedSearch.trim() || undefined,
           orderId: appliedFixedFilters.orderId.trim() || undefined,
+          scanId: appliedFixedFilters.scanId.trim() || undefined,
           name: appliedFixedFilters.name.trim() || undefined,
           contactNo: appliedFixedFilters.contactNo.trim() || undefined,
           registrationType: appliedFixedFilters.registrationType.trim() || undefined,
@@ -357,6 +367,7 @@ export default function AttendeesListTab({
 
     const nextFixed = {
       orderId: orderIdFilter,
+      scanId: scanIdFilter,
       name: nameFilter,
       contactNo: contactNoFilter,
       registrationType: regTypeFilter,
@@ -378,10 +389,17 @@ export default function AttendeesListTab({
     setSearch("");
     setAppliedSearch("");
     setOrderIdFilter("");
+    setScanIdFilter("");
     setNameFilter("");
     setContactNoFilter("");
     setRegTypeFilter("");
-    setAppliedFixedFilters({ orderId: "", name: "", contactNo: "", registrationType: "" });
+    setAppliedFixedFilters({
+      orderId: "",
+      scanId: "",
+      name: "",
+      contactNo: "",
+      registrationType: "",
+    });
     setDynamicFilterDraft({});
     setAppliedDynamicFilters({});
     setFilterError(null);
@@ -390,6 +408,7 @@ export default function AttendeesListTab({
 
   const activeFilterCount =
     (appliedFixedFilters.orderId.trim() ? 1 : 0) +
+    (appliedFixedFilters.scanId.trim() ? 1 : 0) +
     (appliedFixedFilters.name.trim() ? 1 : 0) +
     (appliedFixedFilters.contactNo.trim() ? 1 : 0) +
     (appliedFixedFilters.registrationType.trim() ? 1 : 0) +
@@ -806,7 +825,7 @@ export default function AttendeesListTab({
                   <input
                     type="text"
                     className="input pl-9"
-                    placeholder="Search Order ID, name, or phone..."
+                    placeholder="Search Order ID, Scan ID, name, or phone..."
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
@@ -990,7 +1009,7 @@ export default function AttendeesListTab({
                 </div>
               )}
 
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <div>
                   <label className="label" htmlFor="flt-order-id">
                     Order ID Filter
@@ -1002,6 +1021,19 @@ export default function AttendeesListTab({
                     placeholder="Exact or text..."
                     value={orderIdFilter}
                     onChange={(e) => setOrderIdFilter(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="flt-scan-id">
+                    Scan ID Filter
+                  </label>
+                  <input
+                    id="flt-scan-id"
+                    type="text"
+                    className="input text-xs font-mono uppercase"
+                    placeholder="Exact 10-char Scan ID..."
+                    value={scanIdFilter}
+                    onChange={(e) => setScanIdFilter(e.target.value)}
                   />
                 </div>
                 <div>

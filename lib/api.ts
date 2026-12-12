@@ -66,6 +66,19 @@ import type {
   OperatorReportItem,
   OperatorReportParams,
   RecentActivityReportItem,
+  CreateMailCampaignInput,
+  ListMailCampaignsParams,
+  ListMailCampaignsResponse,
+  ListMailRecipientsParams,
+  ListMailRecipientsResponse,
+  MailCampaign,
+  MailPreviewInput,
+  MailPreviewResponse,
+  MailReadinessResponse,
+  MailTestSendInput,
+  MailTestSendResponse,
+  MailVariablesResponse,
+  ProcessMailBatchResponse,
 } from "./types";
 
 export class ApiError extends Error {
@@ -245,11 +258,19 @@ export async function adminLogin(credentials: {
 }
 
 export async function getAdminProfile(): Promise<AdminUser> {
-  const res = await request<AdminUser>("/auth/admin/me", {
+  const res = await request<AdminUser | { admin?: unknown }>("/auth/admin/me", {
     method: "GET",
     requiresAuth: true,
   });
-  return normalizeAdminProfile(res.data) || { email: "", permissions: [] };
+  const payload =
+    res.data &&
+    typeof res.data === "object" &&
+    "admin" in res.data &&
+    res.data.admin &&
+    typeof res.data.admin === "object"
+      ? res.data.admin
+      : res.data;
+  return normalizeAdminProfile(payload) || { email: "", permissions: [] };
 }
 
 // ----------------------------------------------------
@@ -1070,6 +1091,7 @@ export async function listEventAttendees(
   if (params.pageSize !== undefined) query.set("pageSize", String(params.pageSize));
   if (params.q && params.q.trim()) query.set("q", params.q.trim());
   if (params.orderId && params.orderId.trim()) query.set("orderId", params.orderId.trim());
+  if (params.scanId && params.scanId.trim()) query.set("scanId", params.scanId.trim());
   if (params.name && params.name.trim()) query.set("name", params.name.trim());
   if (params.contactNo && params.contactNo.trim()) query.set("contactNo", params.contactNo.trim());
   if (params.registrationType && params.registrationType.trim()) {
@@ -1611,5 +1633,214 @@ export async function listRecentActivity(limit = 25): Promise<RecentActivityRepo
     requiresAuth: true,
   });
   return res.data.items;
+}
+
+// ----------------------------------------------------
+// Event-Scoped Bulk Email Campaign APIs
+// ----------------------------------------------------
+
+export async function getMailReadiness(eventId: string): Promise<MailReadinessResponse> {
+  const res = await request<MailReadinessResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/readiness`,
+    {
+      method: "GET",
+      requiresAuth: true,
+    }
+  );
+  return res.data;
+}
+
+export async function listMailVariables(eventId: string): Promise<MailVariablesResponse> {
+  const res = await request<MailVariablesResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/variables`,
+    {
+      method: "GET",
+      requiresAuth: true,
+    }
+  );
+  return res.data;
+}
+
+export async function previewMail(
+  eventId: string,
+  payload: MailPreviewInput
+): Promise<MailPreviewResponse> {
+  const res = await request<MailPreviewResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/preview`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      requiresAuth: true,
+    }
+  );
+  return res.data;
+}
+
+export async function sendTestMail(
+  eventId: string,
+  payload: MailTestSendInput
+): Promise<{ result: MailTestSendResponse; message: string }> {
+  const res = await request<MailTestSendResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/test`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      requiresAuth: true,
+    }
+  );
+  return { result: res.data, message: res.message };
+}
+
+export async function createMailCampaign(
+  eventId: string,
+  payload: CreateMailCampaignInput
+): Promise<{ campaign: MailCampaign; message: string }> {
+  const res = await request<MailCampaign>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      requiresAuth: true,
+    }
+  );
+  return { campaign: res.data, message: res.message };
+}
+
+export async function listMailCampaigns(
+  eventId: string,
+  params: ListMailCampaignsParams = {}
+): Promise<ListMailCampaignsResponse> {
+  const query = new URLSearchParams();
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.pageSize !== undefined) query.set("pageSize", String(params.pageSize));
+  if (params.status) query.set("status", params.status);
+
+  const qs = query.toString();
+  const base = `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns`;
+  const res = await request<ListMailCampaignsResponse>(qs ? `${base}?${qs}` : base, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function getMailCampaign(
+  eventId: string,
+  campaignId: string
+): Promise<MailCampaign> {
+  const res = await request<MailCampaign>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}`,
+    {
+      method: "GET",
+      requiresAuth: true,
+    }
+  );
+  return res.data;
+}
+
+export async function listMailCampaignRecipients(
+  eventId: string,
+  campaignId: string,
+  params: ListMailRecipientsParams = {}
+): Promise<ListMailRecipientsResponse> {
+  const query = new URLSearchParams();
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.pageSize !== undefined) query.set("pageSize", String(params.pageSize));
+  if (params.status) query.set("status", params.status);
+  if (params.q && params.q.trim()) query.set("q", params.q.trim());
+
+  const qs = query.toString();
+  const base = `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/recipients`;
+  const res = await request<ListMailRecipientsResponse>(qs ? `${base}?${qs}` : base, {
+    method: "GET",
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function startMailCampaign(
+  eventId: string,
+  campaignId: string
+): Promise<{ campaign: MailCampaign; message: string }> {
+  const res = await request<MailCampaign>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/start`,
+    {
+      method: "POST",
+      requiresAuth: true,
+    }
+  );
+  return { campaign: res.data, message: res.message };
+}
+
+export async function processMailCampaignBatch(
+  eventId: string,
+  campaignId: string,
+  batchSize = 10
+): Promise<{ result: ProcessMailBatchResponse; message: string }> {
+  const res = await request<ProcessMailBatchResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/process`,
+    {
+      method: "POST",
+      body: JSON.stringify({ batchSize }),
+      requiresAuth: true,
+    }
+  );
+  return { result: res.data, message: res.message };
+}
+
+export async function pauseMailCampaign(
+  eventId: string,
+  campaignId: string
+): Promise<{ campaign: MailCampaign; message: string }> {
+  const res = await request<MailCampaign>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/pause`,
+    {
+      method: "POST",
+      requiresAuth: true,
+    }
+  );
+  return { campaign: res.data, message: res.message };
+}
+
+export async function resumeMailCampaign(
+  eventId: string,
+  campaignId: string
+): Promise<{ campaign: MailCampaign; message: string }> {
+  const res = await request<MailCampaign>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/resume`,
+    {
+      method: "POST",
+      requiresAuth: true,
+    }
+  );
+  return { campaign: res.data, message: res.message };
+}
+
+export async function retryMailCampaign(
+  eventId: string,
+  campaignId: string
+): Promise<{ campaign: MailCampaign; message: string }> {
+  const res = await request<MailCampaign>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/retry`,
+    {
+      method: "POST",
+      requiresAuth: true,
+    }
+  );
+  return { campaign: res.data, message: res.message };
+}
+
+export async function cancelMailCampaign(
+  eventId: string,
+  campaignId: string
+): Promise<{ campaign: MailCampaign; message: string }> {
+  const res = await request<MailCampaign>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/cancel`,
+    {
+      method: "POST",
+      requiresAuth: true,
+    }
+  );
+  return { campaign: res.data, message: res.message };
 }
 

@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -26,14 +27,12 @@ import type {
 } from "@/lib/types";
 import {
   clearStoredAuth,
-  getStoredAdmin,
-  getStoredRawAdmin,
-  getStoredToken,
   onUnauthorized,
   setStoredAuth,
   updateStoredAdmin,
+  verifyStoredSession,
 } from "@/lib/auth";
-import { hasPermission, hasRbacProfileShape, normalizeAdminProfile } from "@/lib/permissions";
+import { hasPermission, normalizeAdminProfile } from "@/lib/permissions";
 import * as api from "@/lib/api";
 
 type Kind = "success" | "error" | "info";
@@ -167,9 +166,10 @@ export default function AppProvider({ children }: { children: ReactNode }) {
 
   // Auth & UI state
   const [toasts, setToasts] = useState<{ id: number; msg: string; kind: Kind }[]>([]);
-  const [admin, setAdmin] = useState<AdminUser | null>(() => getStoredAdmin());
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => Boolean(getStoredToken()));
+  const [admin, setAdmin] = useState<AdminUser | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [authReady, setAuthReady] = useState(false);
+  const authReadyRef = useRef(false);
 
   const toast = useCallback((msg: string, kind: Kind = "success") => {
     const id = Date.now() + Math.random();
@@ -479,60 +479,46 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     [syncAuthorizedContextData]
   );
 
-  // Initial Auth & Session check
+  const syncAuthorizedContextDataRef = useRef(syncAuthorizedContextData);
+  syncAuthorizedContextDataRef.current = syncAuthorizedContextData;
+
+  // Initial Auth & Session check: verify valid admin token before routing or prompting for login
   useEffect(() => {
+    let cancelled = false;
+
     const unsub = onUnauthorized(() => {
+      if (cancelled) return;
       setIsAuthenticated(false);
       setAdmin(null);
-      toast("Session expired. Please sign in again.", "info");
+      if (authReadyRef.current) {
+        toast("Session expired. Please sign in again.", "info");
+      }
     });
 
     const initAuth = async () => {
-      const token = getStoredToken();
-      if (!token) {
-        setIsAuthenticated(false);
+      const result = await verifyStoredSession(api.getAdminProfile);
+      if (cancelled) return;
+
+      if (result.authenticated && result.admin) {
+        setAdmin(result.admin);
+        setIsAuthenticated(true);
+        syncAuthorizedContextDataRef.current(result.admin);
+      } else {
         setAdmin(null);
-        setAuthReady(true);
-        return;
+        setIsAuthenticated(false);
       }
 
-      const rawCached = getStoredRawAdmin();
-      const cachedProfile = getStoredAdmin();
-      const canHydrateCached = Boolean(cachedProfile && hasRbacProfileShape(rawCached));
-
-      if (canHydrateCached && cachedProfile) {
-        setAdmin(cachedProfile);
-        setIsAuthenticated(true);
-        setAuthReady(true);
-        syncAuthorizedContextData(cachedProfile);
-      }
-
-      try {
-        const profile = await api.getAdminProfile();
-        updateStoredAdmin(profile);
-        setAdmin(profile);
-        setIsAuthenticated(true);
-        syncAuthorizedContextData(profile);
-      } catch (err: unknown) {
-        if (err instanceof api.ApiError && err.status === 401) {
-          clearStoredAuth();
-          setIsAuthenticated(false);
-          setAdmin(null);
-        } else if (!canHydrateCached) {
-          setIsAuthenticated(false);
-          setAdmin(null);
-        }
-      } finally {
-        setAuthReady(true);
-      }
+      authReadyRef.current = true;
+      setAuthReady(true);
     };
 
-    initAuth();
+    void initAuth();
 
     return () => {
+      cancelled = true;
       unsub();
     };
-  }, [syncAuthorizedContextData, toast]);
+  }, [toast]);
 
   // Formatted settings object for backward compatibility
   const settings: EventSettings = {

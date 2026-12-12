@@ -330,9 +330,11 @@ test.describe("/attendees configuration, dynamic fields, attendees CRUD, audit &
         const eventsRes = await listEvents();
         assert.equal(eventsRes.length, 1);
         assert.equal(eventsRes[0]?.id, eventId);
+        assert.equal(eventsRes[0]?.codeFormat, "BARCODE");
 
         const active = await getActiveEvent();
         assert.equal(active?.id, eventId);
+        assert.equal(active?.codeFormat, "BARCODE");
 
         const cfg = await getEventAttendeeConfig(eventId);
         assert.equal(cfg.codeFormat, "BARCODE");
@@ -383,14 +385,14 @@ test.describe("/attendees configuration, dynamic fields, attendees CRUD, audit &
           return jsonResponse(200, {
             success: true,
             message: "Events retrieved",
-            data: [{ id: eventId, eventName: "Tech Summit", status: "ACTIVE" }],
+            data: [{ id: eventId, eventName: "Tech Summit", status: "ACTIVE", codeFormat: "BARCODE" }],
           });
         }
         if (path.endsWith("/admin/events/active") && req.method === "GET") {
           return jsonResponse(200, {
             success: true,
             message: "Active event",
-            data: { id: eventId, eventName: "Tech Summit", status: "ACTIVE" },
+            data: { id: eventId, eventName: "Tech Summit", status: "ACTIVE", codeFormat: "BARCODE" },
           });
         }
         if (path.endsWith(`/admin/events/${eventId}/attendee-config`) && req.method === "GET") {
@@ -595,9 +597,10 @@ test.describe("/attendees configuration, dynamic fields, attendees CRUD, audit &
         const url0 = new URL(requests[0]!.url);
         assert.equal(url0.searchParams.has("includeArchived"), false);
 
-        // List with dynamic fieldFilters + sortField + includeArchived=true
+        // List with dynamic fieldFilters + scanId + sortField + includeArchived=true
         await listEventAttendees(eventId, {
           q: "Asha",
+          scanId: "ABCDEFGH23",
           includeArchived: true,
           fieldFilters: { meal_preference: "VEG", age: 29, vip: true },
           sortField: "age",
@@ -605,6 +608,7 @@ test.describe("/attendees configuration, dynamic fields, attendees CRUD, audit &
         });
         const url1 = new URL(requests[1]!.url);
         assert.equal(url1.searchParams.get("q"), "Asha");
+        assert.equal(url1.searchParams.get("scanId"), "ABCDEFGH23");
         assert.equal(url1.searchParams.get("includeArchived"), "true");
         assert.equal(url1.searchParams.get("sortField"), "age");
         assert.equal(url1.searchParams.has("sortBy"), false);
@@ -895,17 +899,31 @@ test.describe("Dynamic field form validation and Scan ID rendering helpers", () 
   });
 
   test.it("renders valid Code 128B barcodes and QR Code Model 2 SVGs strictly from scanId", () => {
-    const scanId = "EL5ZV75S2L";
-    assert.equal(SCAN_ID_REGEX.test(scanId), true);
+    for (const scanId of ["EL5ZV75S2L", "ABCD2345EF"]) {
+      assert.equal(SCAN_ID_REGEX.test(scanId), true);
 
-    const barcode = encodeCode128B(scanId, { height: 56, quietZone: 10 });
-    assert.equal(barcode.totalModules, 165);
-    assert.ok(barcode.svg.includes(`Barcode for ${scanId}`));
-    assert.ok(barcode.svg.includes('<rect x="'));
+      const barcode = encodeCode128B(scanId, { height: 56, quietZone: 10, verticalQuietZone: 4 });
+      assert.equal(barcode.totalModules, 165);
+      assert.ok(barcode.svg.includes(`Barcode for ${scanId}`));
+      assert.ok(barcode.svg.includes('shape-rendering="crispEdges"'));
+      assert.ok(barcode.svg.includes('fill="#ffffff"'));
+      assert.ok(barcode.svg.includes('<g fill="#090d0a" shape-rendering="crispEdges">'));
+      assert.ok(barcode.svg.includes('<rect x="'));
 
-    const qr = encodeQrCode(scanId, 4);
-    assert.equal(qr.size, 21);
-    assert.ok(qr.svg.includes(`QR Code for ${scanId}`));
-    assert.ok(qr.svg.includes('viewBox="0 0 29 29"'));
+      const qr = encodeQrCode(scanId, 4);
+      assert.equal(qr.size, 21);
+      assert.ok(qr.svg.includes(`QR Code for ${scanId}`));
+      assert.ok(qr.svg.includes('shape-rendering="crispEdges"'));
+      assert.ok(qr.svg.includes('fill="#ffffff"'));
+      assert.ok(qr.svg.includes('<g fill="#090d0a" shape-rendering="crispEdges">'));
+      assert.ok(qr.svg.includes('viewBox="0 0 29 29"'));
+    }
+
+    assert.throws(() => encodeCode128B(""), /empty/i);
+    assert.throws(() => encodeCode128B("BAD\nCHAR"), /ASCII 32-126/);
+    assert.throws(() => encodeCode128B("CAFÉ123456"), /ASCII 32-126/);
+
+    assert.throws(() => encodeQrCode(""), /empty/i);
+    assert.throws(() => encodeQrCode("A".repeat(43)), /Version 3 capacity/i);
   });
 });

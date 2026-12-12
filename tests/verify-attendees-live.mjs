@@ -252,6 +252,19 @@ async function main() {
       }
     );
 
+    await runStep(
+      `GET /admin/events/${eventId}/attendees?scanId=${createdAttendee.scanId}`,
+      async () => {
+        const { payload } = await apiFetch(
+          `/admin/events/${eventId}/attendees?scanId=${encodeURIComponent(createdAttendee.scanId)}`
+        );
+        assert.ok(
+          payload.data.items.some((a) => a.id === createdAttendee.id),
+          "Created attendee not found via ?scanId lookup"
+        );
+      }
+    );
+
     await runStep(`GET /admin/events/${eventId}/attendees/${createdAttendee.id}`, async () => {
       const { payload } = await apiFetch(
         `/admin/events/${eventId}/attendees/${encodeURIComponent(createdAttendee.id)}`

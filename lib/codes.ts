@@ -24,8 +24,15 @@ export interface BarcodeSvgData {
 /**
  * Encodes an ASCII string (such as an immutable attendee Scan ID) into Code 128B bars and SVG markup.
  */
-export function encodeCode128B(value: string, options?: { height?: number; quietZone?: number }): BarcodeSvgData {
+export function encodeCode128B(
+  value: string,
+  options?: { height?: number; quietZone?: number; verticalQuietZone?: number }
+): BarcodeSvgData {
+  if (!value || value.length === 0) {
+    throw new Error("Code 128B payload must not be empty");
+  }
   const quiet = options?.quietZone ?? 10;
+  const padY = options?.verticalQuietZone ?? 4;
   const height = options?.height ?? 64;
   const START_B = 104;
   const STOP = 106;
@@ -36,7 +43,7 @@ export function encodeCode128B(value: string, options?: { height?: number; quiet
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
     if (code < 32 || code > 126) {
-      throw new Error(`Unsupported character for Code 128B at position ${i}`);
+      throw new Error(`Unsupported character for Code 128B at position ${i} (ASCII 32-126 required)`);
     }
     const sym = code - 32;
     codes.push(sym);
@@ -61,11 +68,12 @@ export function encodeCode128B(value: string, options?: { height?: number; quiet
   }
 
   const totalModules = cursor + quiet;
+  const totalHeight = height + padY * 2;
   const rects = bars
-    .map((b) => `<rect x="${b.x}" y="0" width="${b.width}" height="${height}" fill="#090d0a"/>`)
+    .map((b) => `<rect x="${b.x}" y="${padY}" width="${b.width}" height="${height}"/>`)
     .join("");
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalModules} ${height}" shape-rendering="crispEdges" role="img" aria-label="Barcode for ${escapeXml(value)}"><rect width="${totalModules}" height="${height}" fill="#ffffff"/>${rects}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalModules} ${totalHeight}" shape-rendering="crispEdges" role="img" aria-label="Barcode for ${escapeXml(value)}"><rect width="${totalModules}" height="${totalHeight}" fill="#ffffff"/><g fill="#090d0a" shape-rendering="crispEdges">${rects}</g></svg>`;
 
   return { bars, totalModules, svg };
 }
@@ -376,10 +384,13 @@ export interface QrSvgData {
  * Encodes an immutable attendee Scan ID into a QR Code Model 2 (ECC M) matrix and SVG markup.
  */
 export function encodeQrCode(value: string, quietZone = 4): QrSvgData {
+  if (!value || value.length === 0) {
+    throw new Error("QR payload must not be empty");
+  }
   const bytes = new TextEncoder().encode(value);
   const spec = QR_M_SPECS.find((s) => bytes.length <= s.dataCodewords - 2);
   if (!spec) {
-    throw new Error("Scan ID payload is too long for QR versions 1-3");
+    throw new Error("QR payload exceeds Version 3 capacity (max 42 bytes at ECC M)");
   }
 
   const dataWords = encodeByteData(bytes, spec.dataCodewords);
@@ -443,7 +454,7 @@ export function encodeQrCode(value: string, quietZone = 4): QrSvgData {
     }
   }
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalSize} ${totalSize}" shape-rendering="crispEdges" role="img" aria-label="QR Code for ${escapeXml(value)}"><rect width="${totalSize}" height="${totalSize}" fill="#ffffff"/><g fill="#090d0a">${rects.join("")}</g></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalSize} ${totalSize}" shape-rendering="crispEdges" role="img" aria-label="QR Code for ${escapeXml(value)}"><rect width="${totalSize}" height="${totalSize}" fill="#ffffff"/><g fill="#090d0a" shape-rendering="crispEdges">${rects.join("")}</g></svg>`;
 
   return { size, modules: bestModules, svg };
 }

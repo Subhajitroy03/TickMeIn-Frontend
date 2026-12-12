@@ -29,6 +29,7 @@ import {
   onUnauthorized,
   setStoredAuth,
   updateStoredAdmin,
+  verifyStoredSession,
 } from "../lib/auth";
 import {
   SCAN_ID_REGEX,
@@ -811,6 +812,96 @@ test.describe("Auth storage lifecycle", () => {
     unsubscribe();
     notifyUnauthorized();
     assert.equal(calls, 1);
+  });
+
+  test.it("detects expired JWT exp claims even without stored expiresAt and ignores blank tokens", async () => {
+    await withBrowserEnv(() => {
+      const makeJwt = (expSeconds: number) => {
+        const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+        const payload = Buffer.from(JSON.stringify({ sub: "admin-1", exp: expSeconds })).toString("base64url");
+        return `${header}.${payload}.sig`;
+      };
+
+      const validJwt = makeJwt(Math.floor(Date.now() / 1000) + 3600);
+      const expiredJwt = makeJwt(Math.floor(Date.now() / 1000) - 60);
+
+      localStorage.setItem("tickmein_admin_jwt_token", validJwt);
+      assert.equal(getStoredToken(), validJwt);
+
+      localStorage.setItem("tickmein_admin_jwt_token", expiredJwt);
+      assert.equal(getStoredToken(), null);
+
+      localStorage.setItem("tickmein_admin_jwt_token", "undefined");
+      assert.equal(getStoredToken(), null);
+
+      localStorage.setItem("tickmein_admin_jwt_token", "   ");
+      assert.equal(getStoredToken(), null);
+    });
+  });
+
+  test.it("verifies stored admin token before authenticating or routing to login", async () => {
+    await withBrowserEnv(async () => {
+      const owner = makeNormalizedAdmin({
+        id: "owner-1",
+        email: "owner@example.com",
+        isRootAdmin: true,
+        permissions: ["*"],
+        role: null,
+      });
+      const futureIso = new Date(Date.now() + 3600_000).toISOString();
+
+      // 1. No token -> unauthenticated without calling backend
+      let fetchCalls = 0;
+      const missingRes = await verifyStoredSession(async () => {
+        fetchCalls += 1;
+        return owner;
+      });
+      assert.equal(fetchCalls, 0);
+      assert.equal(missingRes.authenticated, false);
+      assert.equal(missingRes.reason, "no_token");
+
+      // 2. Valid token without cached profile -> verifies via backend and authenticates
+      localStorage.setItem("tickmein_admin_jwt_token", "valid-admin-token");
+      localStorage.setItem("tickmein_admin_token_expires_at", futureIso);
+      const validRes = await verifyStoredSession(async () => {
+        fetchCalls += 1;
+        return owner;
+      });
+      assert.equal(fetchCalls, 1);
+      assert.equal(validRes.authenticated, true);
+      assert.equal(validRes.reason, "verified");
+      assert.equal(validRes.admin?.email, "owner@example.com");
+      assert.equal(getStoredAdmin()?.isRootAdmin, true);
+
+      // 3. Cached profile + revoked token (401) -> clears auth and rejects before routing into portal
+      setStoredAuth("revoked-token", futureIso, owner);
+      const revokedRes = await verifyStoredSession(async () => {
+        throw new ApiError("Invalid token", 401);
+      });
+      assert.equal(revokedRes.authenticated, false);
+      assert.equal(revokedRes.reason, "unauthorized");
+      assert.equal(getStoredToken(), null);
+      assert.equal(getStoredAdmin(), null);
+
+      // 4. Transient network error with valid cached RBAC profile -> preserves session
+      setStoredAuth("valid-offline-token", futureIso, owner);
+      const offlineCachedRes = await verifyStoredSession(async () => {
+        throw new ApiError("Network error", 0, "NETWORK_ERROR");
+      });
+      assert.equal(offlineCachedRes.authenticated, true);
+      assert.equal(offlineCachedRes.reason, "cached_offline");
+      assert.equal(offlineCachedRes.admin?.email, "owner@example.com");
+
+      // 5. Transient network error with token only (no cached profile) -> unverified without wiping token
+      clearStoredAuth();
+      localStorage.setItem("tickmein_admin_jwt_token", "token-only");
+      const unverifiedRes = await verifyStoredSession(async () => {
+        throw new ApiError("Network error", 0, "NETWORK_ERROR");
+      });
+      assert.equal(unverifiedRes.authenticated, false);
+      assert.equal(unverifiedRes.reason, "unverified");
+      assert.equal(getStoredToken(), "token-only");
+    });
   });
 });
 

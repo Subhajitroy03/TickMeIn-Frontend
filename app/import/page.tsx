@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   AlertCircle,
   AlertTriangle,
+  Barcode,
   CalendarPlus,
   Check,
   CheckCircle2,
@@ -14,6 +15,7 @@ import {
   History,
   Info,
   Loader2,
+  QrCode,
   RefreshCw,
   SlidersHorizontal,
   Upload,
@@ -24,7 +26,8 @@ import AccessDenied from "@/components/AccessDenied";
 import { useApp } from "@/components/AppProvider";
 import EventSelectorBar from "@/components/EventSelectorBar";
 import { formatCustomValue, formatCustomValuePlain } from "@/components/attendees/DynamicFieldInput";
-import { Badge, BrandLoader, Table, type Col } from "@/components/ui";
+import ScanCodePreview from "@/components/attendees/ScanCodePreview";
+import { Badge, BrandLoader, Modal, Table, type Col } from "@/components/ui";
 import { downloadAttendeeImportTemplate, downloadCSV, downloadXLSX, parseCSV, parseXLSX } from "@/lib/export";
 import { fmtTime } from "@/lib/format";
 import { hasAnyPermission, hasPermission } from "@/lib/permissions";
@@ -32,6 +35,7 @@ import * as api from "@/lib/api";
 import type {
   AttendeeCustomValue,
   AttendeeFieldDefinition,
+  CodeFormat,
   EventAttendeeConfig,
   EventImportedRow,
   EventImportHistoryItem,
@@ -192,6 +196,9 @@ export default function ImportPage() {
   const [confirming, setConfirming] = useState(false);
   const [confirmResult, setConfirmResult] = useState<ImportConfirmResponse | null>(null);
   const [copiedImportKey, setCopiedImportKey] = useState<string | null>(null);
+  const [passImportedRow, setPassImportedRow] = useState<EventImportedRow | null>(null);
+
+  const activeCodeFormat: CodeFormat = config?.codeFormat ?? selectedEvent?.codeFormat ?? "BARCODE";
 
   const copyImportValue = (key: string, value: string, label: string) => {
     navigator.clipboard.writeText(value);
@@ -257,6 +264,7 @@ export default function ImportPage() {
     setAdjustMappingDraft({});
     setUploading(false);
     setConfirming(false);
+    setPassImportedRow(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }, []);
 
@@ -888,6 +896,22 @@ export default function ImportPage() {
                                   <Copy className="h-3 w-3" />
                                 )}
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => setPassImportedRow(r)}
+                                className="rounded p-1 text-zinc-400 hover:bg-white/[0.08] hover:text-[#9ef587]"
+                                title={
+                                  activeCodeFormat === "QR"
+                                    ? "Show QR Pass"
+                                    : "Show Barcode Pass"
+                                }
+                              >
+                                {activeCodeFormat === "QR" ? (
+                                  <QrCode className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Barcode className="h-3.5 w-3.5" />
+                                )}
+                              </button>
                             </div>
                           ) : (
                             <span className="text-xs text-zinc-500">—</span>
@@ -1493,6 +1517,25 @@ export default function ImportPage() {
             </div>
           )}
         </>
+      )}
+
+      {passImportedRow && passImportedRow.scanId && (
+        <Modal
+          title={`Scan Pass · ${passImportedRow.name || passImportedRow.orderId}`}
+          onClose={() => setPassImportedRow(null)}
+        >
+          <div className="space-y-4">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
+              <span>Order ID</span>
+              <code className="font-mono text-zinc-200">{passImportedRow.orderId}</code>
+            </div>
+            <ScanCodePreview
+              scanId={passImportedRow.scanId}
+              attendeeName={passImportedRow.name}
+              format={activeCodeFormat}
+            />
+          </div>
+        </Modal>
       )}
     </div>
   );

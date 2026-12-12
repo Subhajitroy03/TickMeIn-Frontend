@@ -21,13 +21,22 @@ export default function ScanCodePreview({
   const activeFormat: CodeFormat = format ?? defaultFormat ?? "BARCODE";
   const [copied, setCopied] = useState(false);
 
+  const normalizedScanId = scanId.trim();
+
   const rendered = useMemo(() => {
+    if (!normalizedScanId) {
+      return { svg: null, error: "Missing attendee Scan ID" };
+    }
     try {
       if (activeFormat === "QR") {
-        const qr = encodeQrCode(scanId, 4);
+        const qr = encodeQrCode(normalizedScanId, 4);
         return { svg: qr.svg, error: null };
       }
-      const bar = encodeCode128B(scanId, { height: 56, quietZone: 10 });
+      const bar = encodeCode128B(normalizedScanId, {
+        height: 56,
+        quietZone: 10,
+        verticalQuietZone: 4,
+      });
       return { svg: bar.svg, error: null };
     } catch (err: unknown) {
       return {
@@ -35,10 +44,11 @@ export default function ScanCodePreview({
         error: err instanceof Error ? err.message : "Unable to encode Scan ID",
       };
     }
-  }, [scanId, activeFormat]);
+  }, [normalizedScanId, activeFormat]);
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(scanId);
+    if (!normalizedScanId) return;
+    navigator.clipboard.writeText(normalizedScanId);
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };

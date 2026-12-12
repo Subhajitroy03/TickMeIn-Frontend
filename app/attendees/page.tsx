@@ -24,6 +24,7 @@ export default function AttendeesPage() {
     eventLoading,
     selectedEventId,
     selectedEvent,
+    refreshEvents,
     refreshTotalAttendees,
     toast,
   } = useApp();
@@ -186,7 +187,7 @@ export default function AttendeesPage() {
               activeFields={activeFields}
               allFields={allFields}
               events={events}
-              codeFormat={config?.codeFormat ?? "BARCODE"}
+              codeFormat={config?.codeFormat ?? selectedEvent?.codeFormat ?? "BARCODE"}
               canView={canView}
               canCreate={canCreate}
               canUpdate={canUpdate}
@@ -216,7 +217,10 @@ export default function AttendeesPage() {
               loading={configLoading}
               canView={canView}
               canConfigure={canConfigure}
-              onConfigUpdated={(updated) => setConfig(updated)}
+              onConfigUpdated={(updated) => {
+                setConfig(updated);
+                void refreshEvents();
+              }}
               toast={toast}
             />
           )}

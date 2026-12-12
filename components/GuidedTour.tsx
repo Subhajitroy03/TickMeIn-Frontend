@@ -51,7 +51,7 @@ const TOUR_STEPS_BY_ROUTE: Record<string, TourStepDef[]> = {
       selector: '[data-tour="attendee-toolbar"]',
       title: "3. Search, Filter & Archived Records",
       description:
-        "Search by Order ID, name, or phone, apply exact field filters, sort columns, or toggle Include Archived.",
+        "Search by Order ID, Scan ID, name, or phone, apply exact field filters, sort columns, or toggle Include Archived.",
       requiredAny: ["attendees:view"],
     },
     {
@@ -131,6 +131,22 @@ const TOUR_STEPS_BY_ROUTE: Record<string, TourStepDef[]> = {
       title: "4. Upload, Map & Confirm",
       description:
         "Drop a .xlsx or UTF-8 .csv file to preview rows, resolve any mapping ambiguity, confirm, and inspect assigned Order IDs.",
+    },
+  ],
+  "/mail": [
+    {
+      id: "mail-readiness",
+      selector: '[data-tour="mail-readiness"]',
+      title: "1. Quota & Readiness",
+      description:
+        "Check daily IST email quota, eligible attendees with email addresses, and SMTP status.",
+    },
+    {
+      id: "mail-tabs",
+      selector: '[data-tour="mail-tabs"]',
+      title: "2. Campaigns & Compose",
+      description:
+        "Monitor running or paused campaigns, inspect recipient logs, or compose a new personalized pass email.",
     },
   ],
   "/counters": [

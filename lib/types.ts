@@ -7,6 +7,7 @@ export interface ApiEvent {
   eventDate: string; // YYYY-MM-DD
   timezone: string;
   status: EventStatus;
+  codeFormat?: CodeFormat;
   createdAt: string;
   updatedAt: string;
   day1Date?: string;
@@ -130,6 +131,7 @@ export interface CounterEventSummary {
   name?: string;
   eventDate?: string;
   status?: EventStatus;
+  codeFormat?: CodeFormat;
 }
 
 export interface ApiCounter {
@@ -595,6 +597,7 @@ export interface ListEventAttendeesParams {
   pageSize?: number;
   q?: string;
   orderId?: string;
+  scanId?: string;
   name?: string;
   contactNo?: string;
   registrationType?: string;
@@ -1023,4 +1026,259 @@ export interface EventSettings {
   timezone: string;
   barcode: string;
   status: EventStatus;
+}
+
+// ----------------------------------------------------
+// Bulk Email Campaign Types
+// ----------------------------------------------------
+
+export type MailCampaignStatus =
+  | "DRAFT"
+  | "READY"
+  | "SENDING"
+  | "PAUSED"
+  | "PAUSED_DAILY_LIMIT"
+  | "COMPLETED"
+  | "FAILED"
+  | "CANCELLED";
+
+export type MailRecipientStatus =
+  | "PENDING"
+  | "PROCESSING"
+  | "SENT"
+  | "FAILED"
+  | "SKIPPED"
+  | "UNKNOWN";
+
+export type MailFailureType =
+  | "TEMPORARY"
+  | "PERMANENT"
+  | "AUTHENTICATION"
+  | "UNKNOWN";
+
+export interface MailQuotaStatus {
+  quotaDate: string;
+  timezone: string;
+  dailyLimit: number;
+  acceptedToday: number;
+  campaignAcceptedToday?: number;
+  testAcceptedToday?: number;
+  reservedToday: number;
+  unknownToday: number;
+  usedToday: number;
+  remainingToday: number;
+  rateLimitPerMinute: number;
+  nextResetAt: string;
+}
+
+export interface MailAudienceSample {
+  attendeeId: string;
+  orderId: string;
+  name: string;
+  email: string | null;
+  reason: string;
+}
+
+export interface MailAudienceSummary {
+  hasEmailField: boolean;
+  totalSelected: number;
+  validCount: number;
+  missingEmailCount: number;
+  invalidEmailCount: number;
+  duplicateEmailCount: number;
+  eligibleCount: number;
+  excludedCount: number;
+  samples?: {
+    missing?: MailAudienceSample[];
+    invalid?: MailAudienceSample[];
+    duplicate?: MailAudienceSample[];
+  };
+}
+
+export interface MailReadinessResponse {
+  canSend: boolean;
+  smtpConfigured: boolean;
+  blockingCode: string | null;
+  blockingMessage: string | null;
+  summary: MailAudienceSummary;
+  quota: MailQuotaStatus;
+}
+
+export interface MailTemplateVariable {
+  key: string;
+  token: string;
+  label: string;
+  source: "standard" | "custom" | string;
+  dataType: string;
+  sampleValue: string;
+}
+
+export interface MailVariablesResponse {
+  eventId: string;
+  codeFormat: CodeFormat;
+  variables: MailTemplateVariable[];
+}
+
+export interface MailPreviewInput {
+  subject: string;
+  htmlBody: string;
+  textBody?: string;
+  codeFormat?: CodeFormat;
+  attendeeId?: string;
+}
+
+export interface MailPreviewResponse {
+  subject: string;
+  html: string;
+  text: string;
+  codeFormat: CodeFormat;
+  attachmentFilename: string;
+  codePreviewDataUri: string;
+  sampleAttendee?: {
+    id: string;
+    orderId: string;
+    scanId?: string;
+    name: string;
+  };
+}
+
+export interface MailTestSendInput {
+  toEmail: string;
+  subject: string;
+  htmlBody: string;
+  textBody?: string;
+  codeFormat?: CodeFormat;
+  attendeeId?: string;
+}
+
+export interface MailTestSendResponse {
+  sent: boolean;
+  messageId?: string;
+  codeFormat: CodeFormat;
+  attachmentFilename: string;
+  quota?: MailQuotaStatus;
+}
+
+export type MailAudienceSpec =
+  | { mode: "ALL" }
+  | { mode: "SELECTED"; attendeeIds: string[] }
+  | {
+      mode: "FILTER";
+      q?: string;
+      fieldFilters?: Record<string, string | number | boolean>;
+    };
+
+export interface CreateMailCampaignInput {
+  name: string;
+  subject: string;
+  htmlBody: string;
+  textBody?: string;
+  codeFormat?: CodeFormat;
+  audience: MailAudienceSpec;
+  confirmExcludeInvalid?: boolean;
+  saveAsDraft?: boolean;
+}
+
+export interface MailCampaign {
+  id: string;
+  eventId: string;
+  name: string;
+  subject: string;
+  htmlBody?: string;
+  textBody?: string | null;
+  codeFormat: CodeFormat;
+  status: MailCampaignStatus;
+  totalSelected?: number;
+  totalEligible?: number;
+  totalPending: number;
+  totalAccepted: number;
+  totalFailed: number;
+  totalUnknown: number;
+  totalSkipped: number;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  pausedAt?: string | null;
+  cancelledAt?: string | null;
+  pauseReason?: string | null;
+  stoppedReason?: string | null;
+  quota?: MailQuotaStatus;
+}
+
+export interface ListMailCampaignsParams {
+  page?: number;
+  pageSize?: number;
+  status?: MailCampaignStatus | "";
+}
+
+export interface ListMailCampaignsResponse {
+  items: MailCampaign[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface MailRecipientItem {
+  id: string;
+  campaignId: string;
+  attendeeId: string;
+  recipientEmail: string | null;
+  recipientName: string;
+  orderId: string;
+  scanId?: string | null;
+  status: MailRecipientStatus;
+  failureType?: MailFailureType | null;
+  retryable?: boolean;
+  attempts: number;
+  lastAttemptAt?: string | null;
+  nextAttemptAt?: string | null;
+  sentAt?: string | null;
+  providerMessageId?: string | null;
+  lastError?: string | null;
+}
+
+export interface ListMailRecipientsParams {
+  page?: number;
+  pageSize?: number;
+  status?: MailRecipientStatus | "";
+  q?: string;
+}
+
+export interface ListMailRecipientsResponse {
+  items: MailRecipientItem[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface ProcessMailBatchResponse {
+  campaign?: MailCampaign;
+  status: MailCampaignStatus;
+  processedInBatch: number;
+  acceptedInBatch: number;
+  failedInBatch: number;
+  retriedInBatch: number;
+  unknownInBatch: number;
+  dailyLimit: number;
+  acceptedToday: number;
+  remainingToday: number;
+  totalAccepted: number;
+  totalPending: number;
+  totalFailed: number;
+  totalUnknown: number;
+  totalSkipped: number;
+  hasMore: boolean;
+  rateLimited: boolean;
+  retryAfterMs?: number;
+  nextResetAt?: string | null;
+  pauseReason?: string | null;
+  stoppedReason?: string | null;
+  quota?: MailQuotaStatus;
 }

@@ -46,6 +46,7 @@ export const NAV_SECTIONS: NavSectionDef[] = [
     ],
   },
   { href: "/import", label: "Import Attendees", requiredAny: ["attendees:import"] },
+  { href: "/mail", label: "Mail", requiredAny: ["attendees:mail"] },
   {
     href: "/counters",
     label: "Counters & Devices",

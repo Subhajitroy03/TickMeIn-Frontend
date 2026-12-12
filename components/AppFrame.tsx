@@ -15,20 +15,22 @@ import { BrandLoader } from "./ui";
 
 export default function AppFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const normalizedPathname = pathname?.replace(/\/+$/, "") || "/";
   const router = useRouter();
   const { isAuthenticated, authReady, admin } = useApp();
-  const isLoginPage = pathname === "/login";
+  const isLoginPage = normalizedPathname === "/login";
   const [isNavigating, setIsNavigating] = useState(false);
 
-  const isLegacyRoleAlias = pathname === "/moderators" || pathname === "/roles";
+  const isLegacyRoleAlias =
+    normalizedPathname === "/moderators" || normalizedPathname === "/roles";
   const allowedSections = getAllowedNavSections(admin);
   const defaultRoute = getDefaultAllowedRoute(admin);
-  const currentSection = getNavSectionForPath(pathname);
+  const currentSection = getNavSectionForPath(normalizedPathname);
   const isRoutePermitted =
-    !isAuthenticated || isLoginPage || canAccessRoute(admin, pathname);
+    !isAuthenticated || isLoginPage || canAccessRoute(admin, normalizedPathname);
   const shouldRedirectRootToDefault =
     isAuthenticated &&
-    pathname === "/" &&
+    normalizedPathname === "/" &&
     !isRoutePermitted &&
     allowedSections.length > 0 &&
     defaultRoute !== "/";
@@ -97,7 +99,7 @@ export default function AppFrame({ children }: { children: ReactNode }) {
     (isAuthenticated && isLegacyRoleAlias) ||
     shouldRedirectRootToDefault
   ) {
-    return <LoadingScreen />;
+    return <LoadingScreen label={!authReady ? "Checking session..." : "Loading..."} />;
   }
 
   if (isLoginPage) {
@@ -149,15 +151,15 @@ function TopProgressBar() {
   );
 }
 
-function LoadingScreen() {
+function LoadingScreen({ label = "Loading..." }: { label?: string }) {
   return (
     <main
       className="flex min-h-screen items-center justify-center bg-[#060b08] p-4"
       role="status"
       aria-live="polite"
-      aria-label="Loading page"
+      aria-label={label}
     >
-      <BrandLoader label="Loading..." />
+      <BrandLoader label={label} />
     </main>
   );
 }

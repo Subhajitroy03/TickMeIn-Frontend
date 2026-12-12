@@ -129,6 +129,15 @@ export default function EventSelectorBar({
               Schema v{schemaVersion}
             </span>
           )}
+
+          {selectedEvent?.codeFormat && (
+            <span
+              className="rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-zinc-300"
+              title="Configured attendee Scan ID pass format"
+            >
+              Pass: {selectedEvent.codeFormat === "QR" ? "QR" : "Barcode"}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
