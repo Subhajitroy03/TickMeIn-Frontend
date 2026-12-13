@@ -1,11 +1,11 @@
 "use client";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ComponentType } from "react";
 import {
   BarChart3,
   CalendarDays,
-  CheckCircle2,
   Compass,
   LayoutDashboard,
   LogOut,
@@ -82,9 +82,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           href={defaultRoute}
           className="flex items-center gap-2.5 transition-opacity hover:opacity-85"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#a6f88e] to-[#4ade80] text-[#07130a] shadow-[0_0_20px_rgba(158,245,135,0.28)]">
-            <CheckCircle2 className="h-5 w-5" />
-          </div>
+          <Image
+            src="/logo.webp"
+            alt="TickmeIn logo"
+            width={32}
+            height={32}
+            priority
+            className="h-8 w-8 shrink-0 object-contain drop-shadow-[0_0_12px_rgba(158,245,135,0.28)]"
+          />
           <span className="text-lg font-bold tracking-tight text-white">TickmeIn</span>
         </Link>
       </div>

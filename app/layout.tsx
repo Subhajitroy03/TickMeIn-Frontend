@@ -7,9 +7,9 @@ export const metadata: Metadata = {
   title: "TickmeIn Event Check-in – Admin",
   description: "TickmeIn Event Check-In Administration Portal",
   icons: {
-    icon: "/tickmein-icon.svg",
-    shortcut: "/tickmein-icon.svg",
-    apple: "/tickmein-icon.svg",
+    icon: [{ url: "/logo.webp", type: "image/webp" }],
+    shortcut: "/logo.webp",
+    apple: "/logo.webp",
   },
 };
 

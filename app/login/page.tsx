@@ -1,8 +1,9 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 import * as api from "@/lib/api";
 import { setStoredAuth } from "@/lib/auth";
@@ -113,9 +114,14 @@ export default function LoginPage() {
           {/* Brand Header */}
           <div className="mb-6 flex flex-col items-center text-center">
             <div className="flex items-center justify-center gap-2.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#a6f88e] to-[#4ade80] text-[#07130a] shadow-[0_0_24px_rgba(158,245,135,0.35)]">
-                <CheckCircle2 className="h-6 w-6" />
-              </div>
+              <Image
+                src="/logo.webp"
+                alt="TickmeIn logo"
+                width={40}
+                height={40}
+                priority
+                className="h-10 w-10 shrink-0 object-contain drop-shadow-[0_0_16px_rgba(158,245,135,0.35)]"
+              />
               <span className="text-2xl font-extrabold tracking-tight text-white">TickmeIn</span>
             </div>
             <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
