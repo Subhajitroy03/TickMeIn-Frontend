@@ -1,312 +1,471 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import {
-  ArrowDownRight,
-  ArrowRight,
-  BarChart3,
-  CalendarDays,
-  Check,
-  ChevronRight,
-  CircleCheck,
-  QrCode,
-  ScanLine,
-  ShieldCheck,
-  UsersRound,
-  Zap,
-} from "lucide-react";
+import { useEffect, type CSSProperties } from "react";
 import { useApp } from "@/components/AppProvider";
 
-const features = [
+const workspaceIndex = [
   {
-    icon: UsersRound,
-    title: "One clear attendee view",
-    description:
-      "Keep registrations, attendee details, and event-specific fields together in one searchable workspace.",
+    index: "01",
+    title: "Attendees",
+    description: "Registration lists, fields, and imports.",
   },
   {
-    icon: ScanLine,
-    title: "Fast, confident check-ins",
-    description:
-      "Give on-site teams a simple way to scan passes, validate entries, and keep queues moving.",
+    index: "02",
+    title: "Counters",
+    description: "Devices, operators, and access.",
   },
   {
-    icon: BarChart3,
-    title: "Live event visibility",
-    description:
-      "Follow attendance, counter activity, and scan outcomes while your event is in progress.",
+    index: "03",
+    title: "Scanning",
+    description: "Accepted or rejected, and recorded.",
   },
   {
-    icon: ShieldCheck,
-    title: "The right access for every team",
-    description:
-      "Give administrators and moderators the tools they need with permission-based access.",
+    index: "04",
+    title: "Reporting",
+    description: "Live attendance and clean exports.",
   },
 ];
 
+const workflow = [
+  {
+    index: "01",
+    title: "Build the guest list",
+    description:
+      "Import attendees from Excel, shape registration types, and keep every detail in one searchable directory.",
+  },
+  {
+    index: "02",
+    title: "Prepare your counters",
+    description:
+      "Create devices and operators, assign access, and decide which counters are allowed to accept scans.",
+  },
+  {
+    index: "03",
+    title: "Run check-in at the door",
+    description:
+      "Scan passes with clear accepted or rejected feedback, so the team always knows what happens next.",
+  },
+  {
+    index: "04",
+    title: "Review and export",
+    description:
+      "Follow live activity, audit rejected attempts, and export a clean report when the event closes.",
+  },
+];
+
+const features = [
+  {
+    index: "01",
+    title: "Attendee management",
+    description:
+      "Search, filter, and update records with registration types, contact details, and event-specific fields.",
+  },
+  {
+    index: "02",
+    title: "Bulk Excel import",
+    description:
+      "Start from a template, preview validation results, and import a clean list without manual entry.",
+  },
+  {
+    index: "03",
+    title: "QR scan validation",
+    description:
+      "Every counter gives a clear accepted or rejected answer, with each attempt written to the record.",
+  },
+  {
+    index: "04",
+    title: "Counter operations",
+    description:
+      "Provision devices and operators, enable or disable counters, and manage sessions from one place.",
+  },
+  {
+    index: "05",
+    title: "Live reporting",
+    description:
+      "Track attendance, counter activity, accepted entries, and rejected attempts while the event runs.",
+  },
+  {
+    index: "06",
+    title: "Role-based access",
+    description:
+      "Administrators keep control while moderators reach only the sections their role requires.",
+  },
+];
+
+const principles = [
+  {
+    title: "Prepared, not improvised",
+    description:
+      "Rosters, devices, and permissions are in place before the first guest arrives.",
+  },
+  {
+    title: "Calm at the counter",
+    description:
+      "Every scan returns a clear answer, and every attempt is written down.",
+  },
+  {
+    title: "Clear after the fact",
+    description:
+      "Live numbers while the event runs, exportable reports when it ends.",
+  },
+];
+
+const accessGroups = [
+  {
+    label: "For administrators",
+    title: "Full command of the event",
+    description:
+      "Set up the workspace, shape attendee data, and keep a complete view of the door.",
+    items: [
+      "Events and event settings",
+      "Attendee configuration",
+      "Counters and devices",
+      "Roles and permissions",
+      "Scan records and reports",
+    ],
+  },
+  {
+    label: "For moderators",
+    title: "Only what the door needs",
+    description:
+      "A scoped view for on-site teams, without exposing setup or account controls.",
+    items: [
+      "Assigned attendee sections",
+      "Bulk imports",
+      "Scan records",
+      "Counter operations",
+      "Reports within their permission",
+    ],
+  },
+];
+
+const revealDelay = (index: number): CSSProperties =>
+  ({ "--lp-delay": `${index * 70}ms` }) as CSSProperties;
+
 export default function LandingPage() {
   const { isAuthenticated, authReady } = useApp();
-  const primaryHref = isAuthenticated ? "/dashboard" : "/login";
-  const primaryLabel = isAuthenticated ? "Open dashboard" : "Get started";
+  const signedIn = authReady && isAuthenticated;
+  const primaryHref = signedIn ? "/dashboard" : "/login";
+  const primaryLabel = signedIn ? "Open dashboard" : "Sign in";
+
+  useEffect(() => {
+    const elements = Array.from(
+      document.querySelectorAll<HTMLElement>(".lp-reveal")
+    );
+
+    if (!("IntersectionObserver" in window)) {
+      elements.forEach((element) => element.classList.add("is-visible"));
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        });
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
+    );
+
+    elements.forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <main className="relative min-h-screen overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-        <div className="absolute -left-48 top-24 h-[32rem] w-[32rem] rounded-full bg-[#9ef587]/[0.09] blur-[120px]" />
-        <div className="absolute -right-48 top-64 h-[34rem] w-[34rem] rounded-full bg-emerald-500/[0.08] blur-[130px]" />
-        <div className="absolute inset-0 bg-[linear-gradient(rgba(158,245,135,0.025)_1px,transparent_1px),linear-gradient(90deg,rgba(158,245,135,0.025)_1px,transparent_1px)] bg-[size:72px_72px] [mask-image:linear-gradient(to_bottom,black,transparent_78%)]" />
-      </div>
+    <main className="lp-page relative min-h-screen overflow-x-clip">
+      <noscript>
+        <style>{`.lp-rise,.lp-reveal{opacity:1 !important;transform:none !important;animation:none !important}`}</style>
+      </noscript>
 
-      <header className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between px-5 py-5 sm:px-8 lg:px-10">
-        <Link href="/" className="flex items-center gap-3" aria-label="TickmeIn home">
-          <Image
-            src="/logo.webp"
-            alt=""
-            width={40}
-            height={40}
-            priority
-            className="h-10 w-10 object-contain drop-shadow-[0_0_16px_rgba(158,245,135,0.3)]"
-          />
-          <span className="text-xl font-bold tracking-tight text-white">TickmeIn</span>
-        </Link>
-        <nav className="flex items-center gap-3" aria-label="Main navigation">
-          <a
-            href="#how-it-works"
-            className="hidden px-3 py-2 text-sm font-medium text-zinc-400 transition-colors hover:text-white sm:inline-flex"
-          >
-            How it works
-          </a>
-          <Link
-            href={isAuthenticated ? "/dashboard" : "/login"}
-            className="btn !rounded-full !px-4 !py-2 text-sm"
-          >
-            {isAuthenticated ? "Dashboard" : "Sign in"}
-            <ChevronRight className="h-4 w-4" />
+      <header className="lp-header sticky top-0 z-50">
+        <div className="lp-shell flex h-[76px] items-center justify-between gap-6">
+          <Link href="/" className="lp-wordmark" aria-label="TickmeIn home">
+            TickmeIn
           </Link>
-        </nav>
+
+          <nav className="hidden items-center gap-9 md:flex" aria-label="Main navigation">
+            <a href="#workflow" className="lp-nav-link">
+              Workflow
+            </a>
+            <a href="#platform" className="lp-nav-link">
+              Platform
+            </a>
+            <a href="#access" className="lp-nav-link">
+              Access
+            </a>
+          </nav>
+
+          <Link href={primaryHref} className="lp-btn lp-btn-primary lp-btn-sm">
+            {primaryLabel}
+          </Link>
+        </div>
       </header>
 
-      <section className="relative mx-auto grid w-full max-w-7xl items-center gap-14 px-5 pb-24 pt-12 sm:px-8 sm:pt-20 lg:grid-cols-[1.02fr_0.98fr] lg:gap-16 lg:px-10 lg:pb-32 lg:pt-24">
-        <div className="relative z-10">
-          <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-[#9ef587]/20 bg-[#9ef587]/[0.07] px-3.5 py-2 text-xs font-medium text-[#c0f7b2] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#9ef587] opacity-40" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-[#9ef587]" />
-            </span>
-            Event check-in, made effortless
-          </div>
+      <section className="lp-hero relative">
+        <div className="lp-hero-wash" aria-hidden="true" />
 
-          <h1 className="max-w-3xl text-5xl font-semibold leading-[1.06] tracking-[-0.045em] text-white sm:text-6xl lg:text-[4.5rem]">
-            Welcome every guest.
-            <span className="mt-1 block bg-gradient-to-r from-[#b9fba5] via-[#8df17c] to-emerald-300 bg-clip-text text-transparent">
-              Keep every moment moving.
-            </span>
-          </h1>
-          <p className="mt-7 max-w-xl text-base leading-7 text-zinc-400 sm:text-lg sm:leading-8">
-            TickmeIn brings attendee management, quick QR check-ins, and live event
-            insights into one calm, connected workspace—so your team can focus on
-            the people at the door.
-          </p>
+        <div className="lp-shell lp-hero-grid relative">
+          <div className="lp-hero-copy">
+            <p className="lp-eyebrow lp-rise">Event check-in operations</p>
 
-          <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-            <Link
-              href={primaryHref}
-              className="btn btn-primary group !rounded-full !px-6 !py-3 text-sm"
+            <h1
+              className="lp-display lp-rise mt-7"
+              style={{ animationDelay: "80ms" }}
             >
-              {primaryLabel}
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-            </Link>
-            <a
-              href="#how-it-works"
-              className="btn !rounded-full !border-white/[0.09] !bg-white/[0.035] !px-6 !py-3 text-sm !text-zinc-300 hover:!bg-white/[0.08]"
+              The <em>quietest</em> part of event day.
+            </h1>
+
+            <p
+              className="lp-hero-lead lp-rise"
+              style={{ animationDelay: "160ms" }}
             >
-              See how it works
-              <ArrowDownRight className="h-4 w-4 text-zinc-500" />
-            </a>
-          </div>
+              TickmeIn brings attendee lists, QR validation, counter teams, and
+              live reporting into one considered workspace — so the door keeps
+              moving and your team stays calm.
+            </p>
 
-          <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3 text-xs font-medium text-zinc-500">
-            <span className="inline-flex items-center gap-2">
-              <Check className="h-3.5 w-3.5 text-[#9ef587]" /> Simple for on-site teams
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <Check className="h-3.5 w-3.5 text-[#9ef587]" /> Clear, live attendance
-            </span>
-          </div>
-        </div>
-
-        <div className="relative mx-auto w-full max-w-[560px] lg:ml-auto">
-          <div className="absolute -inset-8 rounded-[3rem] bg-[#9ef587]/[0.06] blur-3xl" />
-          <div className="relative overflow-hidden rounded-[1.75rem] border border-white/[0.11] bg-gradient-to-br from-[#15231a]/95 via-[#0c1510]/95 to-[#080e0a]/95 p-4 shadow-[0_32px_100px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-xl sm:p-5">
-            <div className="flex items-center justify-between border-b border-white/[0.07] px-1 pb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#9ef587]/10 text-[#9ef587] ring-1 ring-[#9ef587]/15">
-                  <CalendarDays className="h-4 w-4" />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-white">Dashboard preview</p>
-                  <p className="mt-0.5 text-[10px] text-zinc-500">An example event workspace</p>
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/15 bg-emerald-400/[0.07] px-2.5 py-1 text-[10px] font-medium text-emerald-200">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#9ef587]" />
-                Preview
-              </span>
+            <div
+              className="lp-hero-actions lp-rise"
+              style={{ animationDelay: "240ms" }}
+            >
+              <Link href={primaryHref} className="lp-btn lp-btn-primary">
+                {primaryLabel}
+              </Link>
+              <a href="#workflow" className="lp-btn lp-btn-ghost">
+                See the workflow
+              </a>
             </div>
 
-            <div className="mt-4 rounded-2xl border border-white/[0.07] bg-black/20 p-4 sm:p-5">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                    Sample event
-                  </p>
-                  <h2 className="mt-2 text-lg font-semibold tracking-tight text-white sm:text-xl">
-                    The Next Chapter
-                  </h2>
-                  <p className="mt-1 text-xs text-zinc-500">Guest check-in is underway</p>
-                </div>
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#9ef587]/15 bg-[#9ef587]/[0.07] text-[#aef99b]">
-                  <QrCode className="h-5 w-5" />
-                </div>
+            <dl
+              className="lp-hero-meta lp-rise"
+              style={{ animationDelay: "320ms" }}
+            >
+              <div>
+                <dt>Roster</dt>
+                <dd>One clean attendee list</dd>
               </div>
-
-              <div className="mt-5 grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-white/[0.06] bg-white/[0.025] p-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-zinc-500">Guests checked in</span>
-                    <CircleCheck className="h-3.5 w-3.5 text-[#9ef587]" />
-                  </div>
-                  <p className="mt-2 text-2xl font-semibold tracking-tight text-white">1,284</p>
-                  <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.07]">
-                    <div className="h-full w-[72%] rounded-full bg-gradient-to-r from-[#9ef587] to-emerald-400" />
-                  </div>
-                </div>
-                <div className="rounded-xl border border-white/[0.06] bg-white/[0.025] p-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-zinc-500">Active counters</span>
-                    <Zap className="h-3.5 w-3.5 text-amber-300" />
-                  </div>
-                  <p className="mt-2 text-2xl font-semibold tracking-tight text-white">08</p>
-                  <p className="mt-2 text-[10px] text-emerald-200">All systems ready</p>
-                </div>
+              <div>
+                <dt>Entry</dt>
+                <dd>Scans the door can trust</dd>
               </div>
+              <div>
+                <dt>Oversight</dt>
+                <dd>Reporting that keeps up</dd>
+              </div>
+            </dl>
+          </div>
 
-              <div className="mt-3 flex items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.025] px-3.5 py-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-400/[0.09] text-emerald-200">
-                    <ScanLine className="h-4 w-4" />
-                  </div>
+          <aside
+            className="lp-index lp-rise"
+            style={{ animationDelay: "200ms" }}
+            aria-label="Inside the TickmeIn workspace"
+          >
+            <div className="lp-index-head">
+              <p className="lp-index-caption">Inside the workspace</p>
+              <p className="lp-index-note">All event day</p>
+            </div>
+
+            <ol className="lp-index-list">
+              {workspaceIndex.map((item) => (
+                <li key={item.title} className="lp-index-row">
+                  <span className="lp-index-num">{item.index}</span>
                   <div>
-                    <p className="text-xs font-medium text-zinc-200">Last successful scan</p>
-                    <p className="mt-0.5 text-[10px] text-zinc-500">Guest pass verified · just now</p>
+                    <p className="lp-index-title">{item.title}</p>
+                    <p className="lp-index-desc">{item.description}</p>
                   </div>
-                </div>
-                <span className="text-[10px] font-medium text-[#aef99b]">Accepted</span>
-              </div>
-            </div>
+                </li>
+              ))}
+            </ol>
 
-            <div className="mt-3 flex items-center justify-between px-1 pb-1 pt-1">
-              <div className="flex -space-x-2">
-                {["A", "M", "S", "T"].map((initial, index) => (
-                  <span
-                    key={initial}
-                    className={`flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#0b130d] text-[9px] font-semibold ${
-                      index % 2 === 0
-                        ? "bg-[#9ef587]/20 text-[#c5f8b8]"
-                        : "bg-emerald-900 text-emerald-200"
-                    }`}
-                  >
-                    {initial}
-                  </span>
-                ))}
-              </div>
-              <p className="text-[10px] text-zinc-500">Your whole event team, in sync</p>
-            </div>
-          </div>
-          <div className="absolute -bottom-5 -left-5 hidden items-center gap-2.5 rounded-2xl border border-white/[0.1] bg-[#101a13]/95 px-4 py-3 shadow-xl backdrop-blur-xl sm:flex">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-400/10 text-emerald-200">
-              <CircleCheck className="h-4 w-4" />
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold text-white">Pass verified</p>
-              <p className="mt-0.5 text-[10px] text-zinc-500">Quick. Clear. Checked in.</p>
-            </div>
-          </div>
+            <p className="lp-index-foot">
+              Administrators and on-site teams work from the same source of
+              truth.
+            </p>
+          </aside>
         </div>
       </section>
 
-      <section
-        id="how-it-works"
-        className="relative border-y border-white/[0.06] bg-black/10 px-5 py-20 sm:px-8 lg:px-10 lg:py-24"
-      >
-        <div className="mx-auto max-w-7xl">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#aef99b]">
-              Everything in one flow
-            </p>
-            <h2 className="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-              From registration to the room.
-            </h2>
-            <p className="mt-4 text-sm leading-6 text-zinc-400 sm:text-base">
-              The essential tools behind a smoother welcome, designed to work together
-              from the first guest list to the final attendance report.
+      <section id="workflow" className="lp-section lp-section-bordered">
+        <div className="lp-shell">
+          <div className="lp-section-head lp-reveal">
+            <div>
+              <p className="lp-eyebrow">How it works</p>
+              <h2 className="lp-display lp-h2 mt-5">
+                From guest list to gate report.
+              </h2>
+            </div>
+            <p className="lp-lead">
+              TickmeIn is arranged around the way events actually run: prepare
+              the roster, equip the counters, scan at the door, and close with
+              reporting that matches what happened.
             </p>
           </div>
 
-          <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:mt-16 lg:grid-cols-4">
-            {features.map(({ icon: Icon, title, description }, index) => (
-              <article
-                key={title}
-                className="group rounded-2xl border border-white/[0.07] bg-gradient-to-br from-white/[0.045] to-white/[0.015] p-5 transition-all duration-300 hover:-translate-y-1 hover:border-[#9ef587]/20 hover:bg-[#9ef587]/[0.035] sm:p-6"
+          <ol className="lp-steps">
+            {workflow.map((step, position) => (
+              <li
+                key={step.index}
+                className="lp-step lp-reveal"
+                style={revealDelay(position)}
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#9ef587]/15 bg-[#9ef587]/[0.08] text-[#aef99b] transition-transform duration-300 group-hover:scale-105">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <span className="font-mono text-[10px] text-zinc-600">
-                    0{index + 1}
-                  </span>
-                </div>
-                <h3 className="mt-6 text-sm font-semibold text-white">{title}</h3>
-                <p className="mt-2 text-xs leading-5 text-zinc-400">{description}</p>
+                <span className="lp-step-num">{step.index}</span>
+                <h3>{step.title}</h3>
+                <p>{step.description}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section id="platform" className="lp-section">
+        <div className="lp-shell">
+          <div className="lp-section-head lp-reveal">
+            <div>
+              <p className="lp-eyebrow">Platform</p>
+              <h2 className="lp-display lp-h2 mt-5">
+                Everything the door depends on.
+              </h2>
+            </div>
+            <p className="lp-lead">
+              The tools administrators and on-site teams need are connected in
+              one workspace, with a clear record behind every decision.
+            </p>
+          </div>
+
+          <div className="lp-feature-grid">
+            {features.map((feature, position) => (
+              <article
+                key={feature.index}
+                className="lp-feature lp-reveal"
+                style={revealDelay(position % 3)}
+              >
+                <span className="lp-feature-index">{feature.index}</span>
+                <h3>{feature.title}</h3>
+                <p>{feature.description}</p>
               </article>
             ))}
           </div>
         </div>
       </section>
 
-      <section className="relative mx-auto flex max-w-7xl flex-col items-center justify-between gap-7 px-5 py-16 sm:px-8 md:flex-row lg:px-10 lg:py-20">
-        <div className="max-w-2xl text-center md:text-left">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#aef99b]">
-            Make the first moment count
-          </p>
-          <h2 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-            A better check-in starts with a calmer workflow.
+      <section className="lp-band">
+        <div className="lp-shell lp-band-grid">
+          <h2 className="lp-display lp-reveal">
+            Built for the ten minutes before the doors open.
           </h2>
-          <p className="mt-3 text-sm leading-6 text-zinc-400">
-            Keep your event team connected and every arrival moving in the right direction.
-          </p>
+
+          <div className="lp-band-points">
+            {principles.map((principle, position) => (
+              <div
+                key={principle.title}
+                className="lp-band-point lp-reveal"
+                style={revealDelay(position)}
+              >
+                <h3>{principle.title}</h3>
+                <p>{principle.description}</p>
+              </div>
+            ))}
+          </div>
         </div>
-        <Link href={primaryHref} className="btn btn-primary group !rounded-full !px-6 !py-3">
-          {primaryLabel}
-          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-        </Link>
       </section>
 
-      <footer className="border-t border-white/[0.06] px-5 py-6 sm:px-8 lg:px-10">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 text-xs text-zinc-600 sm:flex-row">
-          <div className="flex items-center gap-2">
-            <Image src="/logo.webp" alt="" width={20} height={20} className="h-5 w-5 opacity-70" />
-            <span>TickmeIn</span>
+      <section id="access" className="lp-section">
+        <div className="lp-shell">
+          <div className="lp-section-head lp-reveal">
+            <div>
+              <p className="lp-eyebrow">Access control</p>
+              <h2 className="lp-display lp-h2 mt-5">
+                The right people see the right tools.
+              </h2>
+            </div>
+            <p className="lp-lead">
+              Access is deliberate. Administrators hold the full picture, while
+              moderators are scoped to the operational sections they need —
+              nothing more, nothing hidden.
+            </p>
           </div>
-          <p>Thoughtful event check-in, from hello to handled.</p>
-          <Link
-            href={authReady && isAuthenticated ? "/dashboard" : "/login"}
-            className="transition-colors hover:text-zinc-300"
-          >
-            {authReady && isAuthenticated ? "Go to dashboard" : "Administrator sign in"}
-          </Link>
+
+          <div className="lp-access-grid">
+            {accessGroups.map((group, position) => (
+              <article
+                key={group.label}
+                className="lp-role lp-reveal"
+                style={revealDelay(position)}
+              >
+                <p className="lp-role-label">{group.label}</p>
+                <h3>{group.title}</h3>
+                <p className="lp-role-description">{group.description}</p>
+
+                <ul className="lp-role-list">
+                  {group.items.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="lp-cta-wrap lp-section">
+        <div className="lp-shell">
+          <div className="lp-cta lp-reveal">
+            <p className="lp-eyebrow lp-eyebrow-plain">Ready when the doors open</p>
+            <h2 className="lp-display mt-5">Bring order to the door.</h2>
+            <p className="lp-cta-lead">
+              Sign in to manage attendees, counters, and live check-ins from one
+              focused workspace.
+            </p>
+
+            <div className="lp-cta-actions">
+              <Link href={primaryHref} className="lp-btn lp-btn-primary">
+                {primaryLabel}
+              </Link>
+              <a href="#workflow" className="lp-btn lp-btn-quiet">
+                Review the workflow
+              </a>
+            </div>
+
+            <p className="lp-cta-note">
+              Administrators and moderators use the same secure sign-in.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <footer className="lp-footer">
+        <div className="lp-shell">
+          <div className="lp-footer-grid">
+            <div className="lp-footer-brand">
+              <Link href="/" className="lp-wordmark">
+                TickmeIn
+              </Link>
+              <p>
+                Event check-in operations for attendee management, QR
+                validation, counter teams, and live reporting.
+              </p>
+            </div>
+
+            <nav className="lp-footer-col" aria-label="Product">
+              <p>Product</p>
+              <a href="#workflow">How it works</a>
+              <a href="#platform">Platform</a>
+              <a href="#access">Access control</a>
+            </nav>
+
+            <nav className="lp-footer-col" aria-label="Account">
+              <p>Account</p>
+              <Link href={primaryHref}>{signedIn ? "Dashboard" : "Sign in"}</Link>
+            </nav>
+          </div>
+
+          <div className="lp-footer-bottom">
+            <p>© {new Date().getFullYear()} TickmeIn. All rights reserved.</p>
+            <p>Built for calmer event operations.</p>
+          </div>
         </div>
       </footer>
     </main>
