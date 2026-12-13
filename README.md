@@ -30,7 +30,8 @@ TickmeIn/
 │   ├── settings/page.tsx        # Multi-event directory, create/edit & active event switching
 │   ├── globals.css              # Tailwind setup & custom horizontal table scrollbars
 │   ├── layout.tsx               # Root metadata, favicon, AppProvider & AppFrame
-│   └── page.tsx                 # Overview dashboard (KPIs, counter breakdown & live feeds)
+│   ├── page.tsx                 # Public TickmeIn landing page
+│   └── dashboard/page.tsx       # Overview dashboard (KPIs, counter breakdown & live feeds)
 ├── components/
 │   ├── AppFrame.tsx             # Route guards, role-based URL blocking & navigation loader
 │   ├── AppProvider.tsx          # Global auth, event, counter & toast notification context
@@ -54,33 +55,37 @@ TickmeIn/
 - **Session Management (`lib/auth.ts`, `components/AppProvider.tsx`):** Persists JWT tokens and expiration timestamps, clears expired sessions automatically, and handles `401 Unauthorized` responses globally.
 - **Strict Route & Sidebar Guards (`components/AppFrame.tsx`, `components/Shell.tsx`):**
   - **Administrators:** Full access to all 8 portal sections.
-  - **Moderators:** Restricted strictly to **Overview** (`/`), **Attendees** (`/attendees`), and **Scan Records** (`/scans`). Sidebar items for other sections are hidden, and direct URL access to restricted routes is blocked and redirected to `/`.
+  - **Moderators:** Restricted strictly to **Overview** (`/dashboard`), **Attendees** (`/attendees`), and **Scan Records** (`/scans`). Sidebar items for other sections are hidden, and direct URL access to restricted routes is blocked.
 
-### 2. Overview Dashboard (`/`)
+### 2. Public Landing Page (`/`)
+- Introduces TickmeIn's event check-in workflow, attendee management, live event insights, and role-based team access.
+- Provides a public entry point with clear sign-in and dashboard links.
+
+### 3. Overview Dashboard (`/dashboard`)
 - Powered by `GET /reports/summary` with optional `eventId` filtering and manual refresh:
   - **Event Header Card:** Event name, `ACTIVE`/`INACTIVE` badge, event date, timezone, and event selector.
   - **Key Stat Cards:** Total Registered Attendees, Total Entries, Unique Attendees Checked In, Scan Outcome (`Accepted / Rejected`), and Counters (`Active / Inactive` & total).
   - **Counter-wise Breakdown:** Live operational status, administrative permission (`Enabled`/`Disabled`), accepted entries, unique attendees, rejected scans, and last entry timestamp per counter.
   - **Live Activity Feeds:** Side-by-side tables for **Recent Check-in Activity** and **Recent Invalid Scan Attempts** with quick navigation to Scan Records.
 
-### 3. Attendees Management (`/attendees`)
+### 4. Attendees Management (`/attendees`)
 - **Search, Filter & Sort:** Search by Order ID / Barcode, Name, or Phone; filter by Registration Type (`Volunteer`, `ISA Member`, `Delegate`, `Sponsors`); and sort by registration date, name, or Order ID.
 - **Attendee CRUD:** Create new attendees, edit profiles (name, company, contact number, email, registration type, meal preference), and delete records without check-in history.
 - **Attendee Activity Modal:** Inspect individual attendee profiles alongside tabbed **Check-in Entries** and **Rejected Scan Attempts** (`GET /admin/attendees/:id/activity`).
 - **Convert to Excel:** One-click export button calling `GET /admin/export/attendees` to download an `.xlsx` workbook containing all attendee records and entry statistics.
 
-### 4. Bulk Excel Import (`/import`)
+### 5. Bulk Excel Import (`/import`)
 - **Template Download:** Generates a formatted `tickmein-attendee-template.xlsx` sample file directly in the browser (`lib/export.ts`).
 - **Two-Stage Import Pipeline:**
   1. **Upload & Preview (`POST /admin/attendees/import/preview`):** Validates `.xlsx` files (up to 5 MB) and categorizes records into **Valid**, **Existing (Skipped)**, and **Invalid** tabs before committing.
   2. **Confirm & Import (`POST /admin/attendees/import/confirm`):** Commits validated rows and displays imported, skipped, and failed counts.
 
-### 5. Counters & Devices (`/counters`)
+### 6. Counters & Devices (`/counters`)
 - **Counter Provisioning:** Create and edit scanning counters paired with physical device IDs, login credentials, assigned operators, and multi-session settings.
 - **Operational Controls:** Filter by live status or administrative state, toggle counters Enabled/Disabled, and reset counter passwords.
 - **Counter Activity Inspector:** Modal displaying Overview, Sessions, Check-in Entries, and Scan Attempts (`GET /admin/counters/:id/activity`).
 
-### 6. Scan Records (`/scans`)
+### 7. Scan Records (`/scans`)
 - **Unified Attempt Tracking (`GET /reports/attempts`):**
   - **All Scans:** Complete audit trail of accepted and rejected scans.
   - **Accepted Check-ins (`result=ACCEPTED`):** Filtered view of permitted scans.
@@ -88,7 +93,7 @@ TickmeIn/
 - **Manual Review Override:** Admins and moderators can toggle any scan's result inline between `ACCEPTED` and `REJECTED` (`PATCH /reports/attempts/:id/status`), automatically moving records between tabs.
 - **Filtering & Export:** Filter by event, Order ID/Barcode, operator, counter, and date range; inspect full details in a modal; export filtered views as CSV or Excel.
 
-### 7. Reports & Analytics (`/reports`)
+### 8. Reports & Analytics (`/reports`)
 - **6 Specialized Report Tabs:**
   - `Overview` (KPI summary, attempt breakdown by status, device status & counter-wise table)
   - `Check-in Entries` (`GET /reports/entries` — Scanned Time, Order ID, Attendee Name & Company, Contact Info, Event, Reg Type, Counter/Device, Operator, and Status)
@@ -98,7 +103,7 @@ TickmeIn/
   - `Rejected Attempts` (`GET /reports/attempts?result=REJECTED`)
 - **Event Filtering & Exports:** Scope any report tab by specific event (`eventId`) and export filtered views as CSV or Excel.
 
-### 8. Account Roles (`/account-roles`) & Events (`/settings`)
+### 9. Account Roles (`/account-roles`) & Events (`/settings`)
 - **Account Roles:** Admin-only CRUD management for moderator portal accounts (search, copy identifier, create, update credentials, delete). Legacy `/moderators` URLs automatically redirect to `/account-roles`.
 - **Event Management (`/settings`):** List all events (`GET /admin/events`), create new events (`POST /admin/events`), edit details (`PUT /admin/events/:id`), view event details (`GET /admin/events/:id`), and activate or deactivate events (`PATCH /admin/events/:id/status`) with single active event enforcement.
 

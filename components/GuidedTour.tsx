@@ -15,7 +15,7 @@ interface TourStepDef {
 }
 
 const TOUR_STEPS_BY_ROUTE: Record<string, TourStepDef[]> = {
-  "/": [
+  "/dashboard": [
     {
       id: "ov-header",
       selector: '[data-tour="overview-header"]',

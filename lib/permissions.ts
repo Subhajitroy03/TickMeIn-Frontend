@@ -30,7 +30,7 @@ export interface NavSectionDef {
 }
 
 export const NAV_SECTIONS: NavSectionDef[] = [
-  { href: "/", label: "Overview", requiredAny: ["reports:view"] },
+  { href: "/dashboard", label: "Overview", requiredAny: ["reports:view"] },
   {
     href: "/attendees",
     label: "Attendees",
@@ -327,9 +327,7 @@ export function getNavSectionForPath(
 ): NavSectionDef | undefined {
   const normalized = normalizeRoutePath(pathname);
   return NAV_SECTIONS.find((item) =>
-    item.href === "/"
-      ? normalized === "/"
-      : normalized === item.href || normalized.startsWith(`${item.href}/`)
+    normalized === item.href || normalized.startsWith(`${item.href}/`)
   );
 }
 

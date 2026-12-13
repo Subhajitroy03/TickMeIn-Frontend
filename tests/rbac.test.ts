@@ -627,7 +627,8 @@ test.describe("Section visibility and route gating", () => {
     );
     assert.equal(getDefaultAllowedRoute(eventOperator), "/settings");
     assert.equal(canAccessRoute(eventOperator, "/settings"), true);
-    assert.equal(canAccessRoute(eventOperator, "/"), false);
+    assert.equal(canAccessRoute(eventOperator, "/"), true);
+    assert.equal(canAccessRoute(eventOperator, "/dashboard"), false);
     assert.equal(canAccessRoute(eventOperator, "/attendees"), false);
     assert.equal(canAccessRoute(eventOperator, "/import"), false);
     assert.equal(canAccessRoute(eventOperator, "/counters"), false);
@@ -695,9 +696,9 @@ test.describe("Section visibility and route gating", () => {
 
     assert.deepEqual(
       getAllowedNavSections(reportViewer).map((s) => s.href),
-      ["/", "/scans", "/reports"],
+      ["/dashboard", "/scans", "/reports"],
     );
-    assert.equal(getDefaultAllowedRoute(reportViewer), "/");
+    assert.equal(getDefaultAllowedRoute(reportViewer), "/dashboard");
 
     assert.equal(normalizeRoutePath("/moderators"), "/account-roles");
     assert.equal(normalizeRoutePath("/roles"), "/account-roles");
@@ -741,7 +742,8 @@ test.describe("Section visibility and route gating", () => {
     });
 
     assert.deepEqual(getAllowedNavSections(emptyUser), []);
-    assert.equal(canAccessRoute(emptyUser, "/"), false);
+    assert.equal(canAccessRoute(emptyUser, "/"), true);
+    assert.equal(canAccessRoute(emptyUser, "/dashboard"), false);
     assert.equal(canAccessRoute(emptyUser, "/settings"), false);
     assert.equal(getDefaultAllowedRoute(emptyUser), "/");
   });

@@ -2,8 +2,9 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
+import { AlertCircle, ArrowLeft, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 import * as api from "@/lib/api";
 import { setStoredAuth } from "@/lib/auth";
@@ -103,6 +104,14 @@ export default function LoginPage() {
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden p-4">
+      <Link
+        href="/"
+        className="absolute left-5 top-5 inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.035] px-3.5 py-2 text-sm font-medium text-zinc-300 transition-colors hover:border-[#9ef587]/25 hover:bg-[#9ef587]/[0.07] hover:text-white sm:left-8 sm:top-8"
+      >
+        <ArrowLeft className="h-4 w-4 text-[#9ef587]" />
+        Back to home
+      </Link>
+
       {/* Ambient Dark Green Glossy Glows */}
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
         <div className="absolute -left-24 -top-24 h-96 w-96 rounded-full bg-[#9ef587]/15 blur-3xl" />

@@ -18,6 +18,7 @@ export default function AppFrame({ children }: { children: ReactNode }) {
   const normalizedPathname = pathname?.replace(/\/+$/, "") || "/";
   const router = useRouter();
   const { isAuthenticated, authReady, admin } = useApp();
+  const isPublicLanding = normalizedPathname === "/";
   const isLoginPage = normalizedPathname === "/login";
   const [isNavigating, setIsNavigating] = useState(false);
 
@@ -27,14 +28,10 @@ export default function AppFrame({ children }: { children: ReactNode }) {
   const defaultRoute = getDefaultAllowedRoute(admin);
   const currentSection = getNavSectionForPath(normalizedPathname);
   const isRoutePermitted =
-    !isAuthenticated || isLoginPage || canAccessRoute(admin, normalizedPathname);
-  const shouldRedirectRootToDefault =
-    isAuthenticated &&
-    normalizedPathname === "/" &&
-    !isRoutePermitted &&
-    allowedSections.length > 0 &&
-    defaultRoute !== "/";
-
+    !isAuthenticated ||
+    isPublicLanding ||
+    isLoginPage ||
+    canAccessRoute(admin, normalizedPathname);
   useEffect(() => {
     setIsNavigating(false);
   }, [pathname]);
@@ -73,14 +70,12 @@ export default function AppFrame({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!authReady) return;
 
-    if (!isLoginPage && !isAuthenticated) {
+    if (!isPublicLanding && !isLoginPage && !isAuthenticated) {
       router.replace("/login");
     } else if (isLoginPage && isAuthenticated) {
       router.replace(defaultRoute);
     } else if (isAuthenticated && isLegacyRoleAlias) {
       router.replace("/account-roles");
-    } else if (shouldRedirectRootToDefault) {
-      router.replace(defaultRoute);
     }
   }, [
     authReady,
@@ -88,16 +83,19 @@ export default function AppFrame({ children }: { children: ReactNode }) {
     isAuthenticated,
     isLegacyRoleAlias,
     isLoginPage,
+    isPublicLanding,
     router,
-    shouldRedirectRootToDefault,
   ]);
+
+  if (isPublicLanding) {
+    return children;
+  }
 
   if (
     !authReady ||
     (!isLoginPage && !isAuthenticated) ||
     (isLoginPage && isAuthenticated) ||
-    (isAuthenticated && isLegacyRoleAlias) ||
-    shouldRedirectRootToDefault
+    (isAuthenticated && isLegacyRoleAlias)
   ) {
     return <LoadingScreen label={!authReady ? "Checking session..." : "Loading..."} />;
   }

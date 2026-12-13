@@ -31,7 +31,7 @@ import {
 } from "@/lib/permissions";
 
 const NAV_ICONS: Record<string, ComponentType<{ className?: string }>> = {
-  "/": LayoutDashboard,
+  "/dashboard": LayoutDashboard,
   "/attendees": Users,
   "/import": Upload,
   "/mail": Mail,
@@ -57,9 +57,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   }));
 
   const current =
-    navItems.find((n) =>
-      n.href === "/" ? path === "/" : path.startsWith(n.href)
-    ) ??
+    navItems.find((n) => path === n.href || path.startsWith(`${n.href}/`)) ??
     navItems[0] ?? {
       href: "",
       label: "Access Denied",

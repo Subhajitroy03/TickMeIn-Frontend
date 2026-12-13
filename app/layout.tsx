@@ -4,8 +4,9 @@ import AppProvider from "@/components/AppProvider";
 import AppFrame from "@/components/AppFrame";
 
 export const metadata: Metadata = {
-  title: "TickmeIn Event Check-in – Admin",
-  description: "TickmeIn Event Check-In Administration Portal",
+  title: "TickmeIn – Event Check-in",
+  description:
+    "Manage event attendees, streamline QR check-ins, and follow live event activity with TickmeIn.",
   icons: {
     icon: [{ url: "/logo.webp", type: "image/webp" }],
     shortcut: "/logo.webp",
