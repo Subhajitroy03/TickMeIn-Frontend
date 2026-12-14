@@ -1,5 +1,15 @@
 "use client";
 
+import {
+  FileSpreadsheet,
+  LineChart,
+  MonitorSmartphone,
+  QrCode,
+  ShieldCheck,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, type CSSProperties } from "react";
 import { useApp } from "@/components/AppProvider";
@@ -54,42 +64,53 @@ const workflow = [
   },
 ];
 
-const features = [
+const features: {
+  index: string;
+  title: string;
+  description: string;
+  icon: LucideIcon;
+}[] = [
   {
     index: "01",
     title: "Attendee management",
     description:
       "Search, filter, and update records with registration types, contact details, and event-specific fields.",
+    icon: Users,
   },
   {
     index: "02",
     title: "Bulk Excel import",
     description:
       "Start from a template, preview validation results, and import a clean list without manual entry.",
+    icon: FileSpreadsheet,
   },
   {
     index: "03",
     title: "QR scan validation",
     description:
       "Every counter gives a clear accepted or rejected answer, with each attempt written to the record.",
+    icon: QrCode,
   },
   {
     index: "04",
     title: "Counter operations",
     description:
       "Provision devices and operators, enable or disable counters, and manage sessions from one place.",
+    icon: MonitorSmartphone,
   },
   {
     index: "05",
     title: "Live reporting",
     description:
       "Track attendance, counter activity, accepted entries, and rejected attempts while the event runs.",
+    icon: LineChart,
   },
   {
     index: "06",
     title: "Role-based access",
     description:
       "Administrators keep control while moderators reach only the sections their role requires.",
+    icon: ShieldCheck,
   },
 ];
 
@@ -183,6 +204,14 @@ export default function LandingPage() {
       <header className="lp-header sticky top-0 z-50">
         <div className="lp-shell flex h-[76px] items-center justify-between gap-6">
           <Link href="/" className="lp-wordmark" aria-label="TickmeIn home">
+            <Image
+              src="/logo.webp"
+              alt="TickmeIn logo"
+              width={32}
+              height={32}
+              priority
+              className="lp-wordmark-logo"
+            />
             TickmeIn
           </Link>
 
@@ -336,17 +365,26 @@ export default function LandingPage() {
           </div>
 
           <div className="lp-feature-grid">
-            {features.map((feature, position) => (
-              <article
-                key={feature.index}
-                className="lp-feature lp-reveal"
-                style={revealDelay(position % 3)}
-              >
-                <span className="lp-feature-index">{feature.index}</span>
-                <h3>{feature.title}</h3>
-                <p>{feature.description}</p>
-              </article>
-            ))}
+            {features.map((feature, position) => {
+              const Icon = feature.icon;
+
+              return (
+                <article
+                  key={feature.index}
+                  className="lp-feature lp-reveal"
+                  style={revealDelay(position % 3)}
+                >
+                  <div className="lp-feature-top">
+                    <span className="lp-feature-icon" aria-hidden="true">
+                      <Icon className="h-5 w-5" strokeWidth={1.7} />
+                    </span>
+                    <span className="lp-feature-index">{feature.index}</span>
+                  </div>
+                  <h3>{feature.title}</h3>
+                  <p>{feature.description}</p>
+                </article>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -440,7 +478,14 @@ export default function LandingPage() {
         <div className="lp-shell">
           <div className="lp-footer-grid">
             <div className="lp-footer-brand">
-              <Link href="/" className="lp-wordmark">
+              <Link href="/" className="lp-wordmark" aria-label="TickmeIn home">
+                <Image
+                  src="/logo.webp"
+                  alt="TickmeIn logo"
+                  width={28}
+                  height={28}
+                  className="lp-wordmark-logo"
+                />
                 TickmeIn
               </Link>
               <p>
