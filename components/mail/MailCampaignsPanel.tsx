@@ -1,17 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2, RefreshCw, Wrench } from "lucide-react";
+import UnknownRecipientDrawer from "@/components/mail/UnknownRecipientDrawer";
 import { Badge, BrandLoader, Modal, Pagination, Table } from "@/components/ui";
-import { fmtTime } from "@/lib/format";
+import { fmtTimeIST } from "@/lib/format";
 import * as api from "@/lib/api";
 import type {
   MailCampaign,
+  MailCampaignProgressResponse,
   MailCampaignStatus,
   MailQuotaStatus,
   MailRecipientItem,
   MailRecipientStatus,
-  ProcessMailBatchResponse,
+  RetryMailCampaignInput,
 } from "@/lib/types";
 
 const CAMPAIGN_STATUS_OPTIONS: { value: MailCampaignStatus | ""; label: string }[] = [
@@ -28,22 +30,22 @@ const CAMPAIGN_STATUS_OPTIONS: { value: MailCampaignStatus | ""; label: string }
 
 const RECIPIENT_STATUS_OPTIONS: { value: MailRecipientStatus | ""; label: string }[] = [
   { value: "", label: "All" },
-  { value: "SENT", label: "Accepted" },
+  { value: "SENT", label: "Accepted by SMTP" },
   { value: "PENDING", label: "Pending" },
+  { value: "PROCESSING", label: "Processing" },
   { value: "FAILED", label: "Failed" },
   { value: "SKIPPED", label: "Skipped" },
   { value: "UNKNOWN", label: "Unknown" },
 ];
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+const POLL_INTERVAL_MS = 4000;
 
 export default function MailCampaignsPanel({
   eventId,
   pendingStartCampaign,
   onClearPendingStart,
   onNewCampaignClick,
+  onEditCampaign,
   onQuotaChanged,
   toast,
 }: {
@@ -51,6 +53,7 @@ export default function MailCampaignsPanel({
   pendingStartCampaign: { campaign: MailCampaign; startImmediately: boolean } | null;
   onClearPendingStart: () => void;
   onNewCampaignClick: () => void;
+  onEditCampaign: (campaign: MailCampaign) => void;
   onQuotaChanged: (quota?: MailQuotaStatus) => void;
   toast: (msg: string, kind?: "success" | "error" | "info") => void;
 }) {
@@ -63,18 +66,16 @@ export default function MailCampaignsPanel({
   const [listPageSize, setListPageSize] = useState(10);
   const [listTotal, setListTotal] = useState(0);
 
-  // Selected campaign detail + live runner
+  // Selected campaign detail + progress monitor
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
   const [selectedCampaign, setSelectedCampaign] = useState<MailCampaign | null>(null);
+  const [progress, setProgress] = useState<MailCampaignProgressResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
-
-  const [processingId, setProcessingId] = useState<string | null>(null);
-  const [batchNote, setBatchNote] = useState<string | null>(null);
-  const loopCancelRef = useRef<{ cancelled: boolean; campaignId: string | null }>({
-    cancelled: false,
-    campaignId: null,
-  });
+  const [editLoading, setEditLoading] = useState(false);
+  const [dispatchingOutbox, setDispatchingOutbox] = useState(false);
+  const [reconciling, setReconciling] = useState(false);
+  const [fallbackBusy, setFallbackBusy] = useState(false);
 
   // Recipients log
   const [recipients, setRecipients] = useState<MailRecipientItem[]>([]);
@@ -86,25 +87,20 @@ export default function MailCampaignsPanel({
   const [recPageSize, setRecPageSize] = useState(25);
   const [recTotal, setRecTotal] = useState(0);
 
-  // Confirm Resume modal, Cancel confirm & Template detail modal
+  // Modals & Inspection drawer
   const [resumePrompt, setResumePrompt] = useState<{
     campaign: MailCampaign;
     quota?: MailQuotaStatus;
   } | null>(null);
   const [cancelConfirm, setCancelConfirm] = useState<MailCampaign | null>(null);
   const [templatePreviewCampaign, setTemplatePreviewCampaign] = useState<MailCampaign | null>(null);
+  const [retryModalCampaign, setRetryModalCampaign] = useState<MailCampaign | null>(null);
+  const [retryIncludePermanent, setRetryIncludePermanent] = useState(false);
+  const [retryAutoStart, setRetryAutoStart] = useState(true);
+  const [inspectingRecipient, setInspectingRecipient] = useState<MailRecipientItem | null>(null);
 
-  const stopBatchLoop = useCallback(() => {
-    loopCancelRef.current.cancelled = true;
-    setProcessingId(null);
-    setBatchNote(null);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      loopCancelRef.current.cancelled = true;
-    };
-  }, []);
+  const recipientsSectionRef = useRef<HTMLDivElement>(null);
+  const lastProgressFingerprintRef = useRef<string>("");
 
   const loadCampaigns = useCallback(
     async (targetPage = listPage) => {
@@ -131,24 +127,105 @@ export default function MailCampaignsPanel({
     [eventId, listPage, listPageSize, statusFilter]
   );
 
+  const applyProgressToCampaigns = useCallback(
+    (cid: string, prog: MailCampaignProgressResponse) => {
+      setSelectedCampaign((prev) =>
+        prev && prev.id === cid
+          ? {
+              ...prev,
+              status: prog.status,
+              pauseReason:
+                prog.pauseReason !== undefined ? prog.pauseReason : prev.pauseReason,
+              stoppedReason:
+                prog.stoppedReason !== undefined ? prog.stoppedReason : prev.stoppedReason,
+              totalSelected: prog.counts.totalRecipients,
+              totalPending: prog.counts.pending,
+              totalAccepted: prog.counts.acceptedBySmtp,
+              totalFailed: prog.counts.failed,
+              totalUnknown: prog.counts.unknown,
+              totalSkipped: prog.counts.skipped,
+              startedAt: prog.timestamps.startedAt ?? prev.startedAt,
+              pausedAt: prog.timestamps.pausedAt ?? prev.pausedAt,
+              lastProcessedAt: prog.timestamps.lastProcessedAt ?? prev.lastProcessedAt,
+              completedAt: prog.timestamps.completedAt ?? prev.completedAt,
+              cancelledAt: prog.timestamps.cancelledAt ?? prev.cancelledAt,
+              failedAt: prog.timestamps.failedAt ?? prev.failedAt,
+              quota: prog.quota,
+            }
+          : prev
+      );
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.id === cid
+            ? {
+                ...c,
+                status: prog.status,
+                pauseReason:
+                  prog.pauseReason !== undefined ? prog.pauseReason : c.pauseReason,
+                stoppedReason:
+                  prog.stoppedReason !== undefined ? prog.stoppedReason : c.stoppedReason,
+                totalSelected: prog.counts.totalRecipients,
+                totalPending: prog.counts.pending,
+                totalAccepted: prog.counts.acceptedBySmtp,
+                totalFailed: prog.counts.failed,
+                totalUnknown: prog.counts.unknown,
+                totalSkipped: prog.counts.skipped,
+              }
+            : c
+        )
+      );
+    },
+    []
+  );
+
+  const loadProgress = useCallback(
+    async (cid: string | null) => {
+      if (!cid) {
+        setProgress(null);
+        return null;
+      }
+      try {
+        const prog = await api.getMailCampaignProgress(eventId, cid);
+        setProgress(prog);
+        applyProgressToCampaigns(cid, prog);
+        if (prog.quota) onQuotaChanged(prog.quota);
+        return prog;
+      } catch {
+        return null;
+      }
+    },
+    [eventId, applyProgressToCampaigns, onQuotaChanged]
+  );
+
   const loadSelectedDetail = useCallback(
     async (cid: string | null) => {
       if (!cid) {
         setSelectedCampaign(null);
+        setProgress(null);
         return;
       }
       setDetailLoading(true);
       try {
-        const detail = await api.getMailCampaign(eventId, cid);
+        const [detail, prog] = await Promise.all([
+          api.getMailCampaign(eventId, cid),
+          api.getMailCampaignProgress(eventId, cid).catch(() => null),
+        ]);
         setSelectedCampaign(detail);
-        if (detail.quota) onQuotaChanged(detail.quota);
+        if (prog) {
+          setProgress(prog);
+          applyProgressToCampaigns(cid, prog);
+          if (prog.quota) onQuotaChanged(prog.quota);
+        } else {
+          setProgress(null);
+          if (detail.quota) onQuotaChanged(detail.quota);
+        }
       } catch {
         // fallback cleanly to list row if detail fails
       } finally {
         setDetailLoading(false);
       }
     },
-    [eventId, onQuotaChanged]
+    [eventId, applyProgressToCampaigns, onQuotaChanged]
   );
 
   const loadRecipients = useCallback(
@@ -178,15 +255,16 @@ export default function MailCampaignsPanel({
   );
 
   useEffect(() => {
-    stopBatchLoop();
     setSelectedCampaignId(null);
     setSelectedCampaign(null);
+    setProgress(null);
+    setInspectingRecipient(null);
     setListPage(1);
     setRecPage(1);
     setRecStatus("");
     setRecSearchDraft("");
     setRecSearchApplied("");
-  }, [eventId, stopBatchLoop]);
+  }, [eventId]);
 
   useEffect(() => {
     void loadCampaigns(listPage);
@@ -194,6 +272,8 @@ export default function MailCampaignsPanel({
 
   useEffect(() => {
     setRecPage(1);
+    setInspectingRecipient(null);
+    lastProgressFingerprintRef.current = "";
     void loadSelectedDetail(selectedCampaignId);
   }, [selectedCampaignId, loadSelectedDetail]);
 
@@ -201,171 +281,92 @@ export default function MailCampaignsPanel({
     void loadRecipients(selectedCampaignId, recPage);
   }, [selectedCampaignId, recPage, loadRecipients]);
 
-  const applyBatchSnapshot = useCallback(
-    (cid: string, batch: ProcessMailBatchResponse) => {
-      setSelectedCampaign((prev) =>
-        prev && prev.id === cid
-          ? {
-              ...prev,
-              ...(batch.campaign ?? {}),
-              status: batch.status,
-              pauseReason:
-                batch.pauseReason !== undefined
-                  ? batch.pauseReason
-                  : batch.campaign?.pauseReason ?? prev.pauseReason,
-              stoppedReason:
-                batch.stoppedReason !== undefined
-                  ? batch.stoppedReason
-                  : batch.campaign?.stoppedReason ?? prev.stoppedReason,
-              totalAccepted: batch.totalAccepted,
-              totalPending: batch.totalPending,
-              totalFailed: batch.totalFailed,
-              totalUnknown: batch.totalUnknown,
-              totalSkipped: batch.totalSkipped,
-              quota:
-                batch.quota ??
-                (prev.quota
-                  ? {
-                      ...prev.quota,
-                      dailyLimit: batch.dailyLimit,
-                      acceptedToday: batch.acceptedToday,
-                      remainingToday: batch.remainingToday,
-                      nextResetAt: batch.nextResetAt ?? prev.quota.nextResetAt,
-                    }
-                  : undefined),
-            }
-          : prev
-      );
-      setCampaigns((prev) =>
-        prev.map((c) =>
-          c.id === cid
-            ? {
-                ...c,
-                ...(batch.campaign ?? {}),
-                status: batch.status,
-                pauseReason:
-                  batch.pauseReason !== undefined
-                    ? batch.pauseReason
-                    : batch.campaign?.pauseReason ?? c.pauseReason,
-                stoppedReason:
-                  batch.stoppedReason !== undefined
-                    ? batch.stoppedReason
-                    : batch.campaign?.stoppedReason ?? c.stoppedReason,
-                totalAccepted: batch.totalAccepted,
-                totalPending: batch.totalPending,
-                totalFailed: batch.totalFailed,
-                totalUnknown: batch.totalUnknown,
-                totalSkipped: batch.totalSkipped,
-              }
-            : c
-        )
-      );
-    },
-    []
-  );
+  const activeStatus = progress?.status ?? selectedCampaign?.status;
 
-  const runBatchLoop = useCallback(
-    async (campaignId: string) => {
-      loopCancelRef.current = { cancelled: false, campaignId };
-      setProcessingId(campaignId);
-      setBatchNote("Processing batch...");
+  // Poll GET /campaigns/:campaignId/progress every 4s ONLY while status === "SENDING"
+  useEffect(() => {
+    if (!selectedCampaignId || activeStatus !== "SENDING") return;
 
+    let cancelled = false;
+    let inFlight = false;
+    let timerId: ReturnType<typeof setInterval> | null = null;
+
+    const tick = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
       try {
-        while (
-          !loopCancelRef.current.cancelled &&
-          loopCancelRef.current.campaignId === campaignId
-        ) {
-          try {
-            const { result, message } = await api.processMailCampaignBatch(
-              eventId,
-              campaignId,
-              10
+        const prog = await api.getMailCampaignProgress(eventId, selectedCampaignId);
+        if (cancelled) return;
+
+        setProgress(prog);
+        applyProgressToCampaigns(selectedCampaignId, prog);
+        if (prog.quota) onQuotaChanged(prog.quota);
+
+        const fp = `${prog.status}:${prog.counts.acceptedBySmtp}:${prog.counts.pending}:${prog.counts.processing}:${prog.counts.failed}:${prog.counts.unknown}:${prog.counts.skipped}`;
+        const changed = lastProgressFingerprintRef.current !== fp;
+        lastProgressFingerprintRef.current = fp;
+
+        if (changed) {
+          void loadRecipients(selectedCampaignId, recPage);
+        }
+
+        if (prog.status !== "SENDING") {
+          if (timerId) {
+            clearInterval(timerId);
+            timerId = null;
+          }
+          void loadSelectedDetail(selectedCampaignId);
+          void loadCampaigns(listPage);
+          void loadRecipients(selectedCampaignId, recPage);
+
+          if (prog.status === "COMPLETED") {
+            toast("Campaign completed", "success");
+          } else if (prog.status === "PAUSED_DAILY_LIMIT") {
+            toast(
+              prog.pauseReason ||
+                "Daily sending limit reached. Resume manually when today's quota is available.",
+              "info"
             );
-            if (loopCancelRef.current.cancelled) break;
-
-            applyBatchSnapshot(campaignId, result);
-            onQuotaChanged(result.quota);
-            void loadRecipients(campaignId, recPage);
-
-            if (result.status === "PAUSED_DAILY_LIMIT") {
-              setBatchNote(null);
-              toast(
-                result.pauseReason ||
-                  result.stoppedReason ||
-                  message ||
-                  "Daily sending limit reached. Resume manually when today's quota is available.",
-                "info"
-              );
-              break;
-            }
-            if (result.status === "PAUSED") {
-              setBatchNote(null);
-              const reason = result.pauseReason || result.stoppedReason || message;
-              toast(reason || "Campaign paused", reason ? "error" : "info");
-              break;
-            }
-            if (!result.hasMore || result.status !== "SENDING") {
-              setBatchNote(null);
-              if (result.status === "COMPLETED") {
-                toast("Campaign completed", "success");
-              } else if (result.status === "FAILED") {
-                toast(
-                  result.stoppedReason ||
-                    result.pauseReason ||
-                    message ||
-                    "Campaign finished with failures",
-                  "error"
-                );
-              } else if (result.stoppedReason || result.pauseReason) {
-                toast(result.stoppedReason || result.pauseReason || message, "info");
-              }
-              break;
-            }
-            if (result.rateLimited && result.retryAfterMs) {
-              const sec = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
-              setBatchNote(`Rate limit reached — resuming in ${sec}s...`);
-              await sleep(result.retryAfterMs);
-              setBatchNote("Processing next batch...");
-            }
-          } catch (err: unknown) {
-            if (loopCancelRef.current.cancelled) break;
-            if (err instanceof api.ApiError && err.code === "CAMPAIGN_PROCESSING_ACTIVE") {
-              setBatchNote("Another worker is active — waiting to sync...");
-              await sleep(4000);
-              const refreshed = await api.getMailCampaign(eventId, campaignId).catch(() => null);
-              if (refreshed) {
-                setSelectedCampaign(refreshed);
-                if (refreshed.status !== "SENDING") break;
-              }
-              continue;
-            }
-            const msg = err instanceof Error ? err.message : "Batch processing interrupted";
-            toast(msg, "error");
-            break;
+          } else if (prog.status === "PAUSED") {
+            const reason = prog.pauseReason || prog.stoppedReason;
+            toast(reason || "Campaign paused", reason ? "error" : "info");
+          } else if (prog.status === "FAILED") {
+            toast(
+              prog.pauseReason || prog.stoppedReason || "Campaign failed",
+              "error"
+            );
+          } else if (prog.status === "CANCELLED") {
+            toast("Campaign cancelled", "info");
           }
         }
+      } catch {
+        // Transient network error while polling; next interval will retry
       } finally {
-        if (loopCancelRef.current.campaignId === campaignId) {
-          setProcessingId(null);
-          setBatchNote(null);
-        }
-        void loadSelectedDetail(campaignId);
-        void loadRecipients(campaignId, recPage);
-        void loadCampaigns(listPage);
+        inFlight = false;
       }
-    },
-    [
-      eventId,
-      applyBatchSnapshot,
-      onQuotaChanged,
-      toast,
-      loadSelectedDetail,
-      loadRecipients,
-      loadCampaigns,
-      recPage,
-      listPage,
-    ]
-  );
+    };
+
+    timerId = setInterval(() => {
+      void tick();
+    }, POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      if (timerId) clearInterval(timerId);
+    };
+  }, [
+    eventId,
+    selectedCampaignId,
+    activeStatus,
+    applyProgressToCampaigns,
+    onQuotaChanged,
+    loadRecipients,
+    loadSelectedDetail,
+    loadCampaigns,
+    recPage,
+    listPage,
+    toast,
+  ]);
 
   const handleStart = useCallback(
     async (c: MailCampaign) => {
@@ -374,19 +375,22 @@ export default function MailCampaignsPanel({
         const { campaign: updated, message } = await api.startMailCampaign(eventId, c.id);
         setSelectedCampaignId(updated.id);
         setSelectedCampaign(updated);
-        toast(message || "Campaign started", "success");
-        onQuotaChanged();
-        void runBatchLoop(updated.id);
+        toast(
+          `${message || "Campaign started"} — sending in background, you can safely close this tab.`,
+          "success"
+        );
+        onQuotaChanged(updated.quota);
+        await Promise.all([loadProgress(updated.id), loadCampaigns(listPage)]);
       } catch (err: unknown) {
         toast(err instanceof Error ? err.message : "Failed to start campaign", "error");
       } finally {
         setActionBusy(false);
       }
     },
-    [eventId, onQuotaChanged, runBatchLoop, toast]
+    [eventId, onQuotaChanged, loadProgress, loadCampaigns, listPage, toast]
   );
 
-  // Triggered when coming from Composer ("Create & Start" or "Save Draft")
+  // Triggered when coming from Composer ("Create & Start" / "Save Draft" / "Save & Start")
   useEffect(() => {
     if (!pendingStartCampaign) return;
     const { campaign, startImmediately } = pendingStartCampaign;
@@ -396,17 +400,30 @@ export default function MailCampaignsPanel({
     void loadCampaigns(1);
     if (startImmediately) {
       void handleStart(campaign);
+    } else {
+      void loadSelectedDetail(campaign.id);
     }
-  }, [pendingStartCampaign, onClearPendingStart, loadCampaigns, handleStart]);
+  }, [pendingStartCampaign, onClearPendingStart, loadCampaigns, loadSelectedDetail, handleStart]);
+
+  const handleEditClick = async (c: MailCampaign) => {
+    setEditLoading(true);
+    try {
+      const fresh = await api.getMailCampaign(eventId, c.id);
+      onEditCampaign(fresh);
+    } catch {
+      onEditCampaign(c);
+    } finally {
+      setEditLoading(false);
+    }
+  };
 
   const handlePause = async (c: MailCampaign) => {
     setActionBusy(true);
-    stopBatchLoop();
     try {
       const { campaign: updated, message } = await api.pauseMailCampaign(eventId, c.id);
       setSelectedCampaign(updated);
       toast(message || "Campaign paused", "info");
-      await loadCampaigns(listPage);
+      await Promise.all([loadProgress(updated.id), loadCampaigns(listPage)]);
     } catch (err: unknown) {
       toast(err instanceof Error ? err.message : "Failed to pause campaign", "error");
     } finally {
@@ -415,12 +432,12 @@ export default function MailCampaignsPanel({
   };
 
   const handleOpenResume = async (c: MailCampaign) => {
-    if (c.status === "PAUSED_DAILY_LIMIT") {
+    if (activeStatus === "PAUSED_DAILY_LIMIT" || c.status === "PAUSED_DAILY_LIMIT") {
       try {
         const fresh = await api.getMailCampaign(eventId, c.id);
-        setResumePrompt({ campaign: fresh, quota: fresh.quota });
+        setResumePrompt({ campaign: fresh, quota: progress?.quota ?? fresh.quota });
       } catch {
-        setResumePrompt({ campaign: c, quota: c.quota });
+        setResumePrompt({ campaign: c, quota: progress?.quota ?? c.quota });
       }
       return;
     }
@@ -433,15 +450,18 @@ export default function MailCampaignsPanel({
       const { campaign: updated, message } = await api.resumeMailCampaign(eventId, c.id);
       setResumePrompt(null);
       setSelectedCampaign(updated);
-      toast(message || "Campaign resumed", "success");
+      toast(
+        `${message || "Campaign resumed"} — sending in background, you can safely close this tab.`,
+        "success"
+      );
       onQuotaChanged(updated.quota);
-      void runBatchLoop(updated.id);
+      await Promise.all([loadProgress(updated.id), loadCampaigns(listPage)]);
     } catch (err: unknown) {
       if (err instanceof api.ApiError && err.code === "DAILY_QUOTA_EXHAUSTED") {
         const nextReset = (err.details as { nextResetAt?: string } | undefined)?.nextResetAt;
         toast(
           nextReset
-            ? `${err.message} Resets at ${fmtTime(nextReset)}.`
+            ? `${err.message} Resets at ${fmtTimeIST(nextReset)}.`
             : err.message,
           "error"
         );
@@ -453,13 +473,26 @@ export default function MailCampaignsPanel({
     }
   };
 
-  const handleRetryFailed = async (c: MailCampaign) => {
+  const executeRetry = async (
+    c: MailCampaign,
+    payload: RetryMailCampaignInput
+  ) => {
     setActionBusy(true);
     try {
-      const { campaign: updated, message } = await api.retryMailCampaign(eventId, c.id);
+      const { campaign: updated, message } = await api.retryMailCampaign(eventId, c.id, payload);
+      setRetryModalCampaign(null);
       setSelectedCampaign(updated);
-      toast(message || "Failed recipients queued for retry", "success");
-      await Promise.all([loadCampaigns(listPage), loadRecipients(c.id, 1)]);
+      toast(
+        updated.status === "SENDING"
+          ? `${message || "Retry started"} — sending in background, you can safely close this tab.`
+          : message || "Failed recipients queued for retry",
+        "success"
+      );
+      await Promise.all([
+        loadProgress(updated.id),
+        loadCampaigns(listPage),
+        loadRecipients(c.id, 1),
+      ]);
       setRecPage(1);
     } catch (err: unknown) {
       toast(err instanceof Error ? err.message : "Failed to retry failed recipients", "error");
@@ -468,10 +501,74 @@ export default function MailCampaignsPanel({
     }
   };
 
+  const handleManualProcessFallback = async (c: MailCampaign) => {
+    setFallbackBusy(true);
+    try {
+      const { result, message } = await api.processMailCampaignBatch(eventId, c.id, 10);
+      const used = result.usedToday ?? result.quota?.usedToday;
+      const quotaSummary =
+        used !== undefined
+          ? ` (Used today: ${used}/${result.dailyLimit}, Remaining: ${result.remainingToday})`
+          : "";
+      toast(
+        `${message || `Processed ${result.processedInBatch} in batch`}${quotaSummary}`,
+        "info"
+      );
+      if (result.quota) onQuotaChanged(result.quota);
+      await Promise.all([
+        loadProgress(c.id),
+        loadSelectedDetail(c.id),
+        loadCampaigns(listPage),
+        loadRecipients(c.id, recPage),
+      ]);
+    } catch (err: unknown) {
+      toast(err instanceof Error ? err.message : "Manual batch run failed", "error");
+    } finally {
+      setFallbackBusy(false);
+    }
+  };
+
+  const handleReconcile = async (c: MailCampaign) => {
+    setReconciling(true);
+    try {
+      const { message } = await api.reconcileMailCampaign(eventId, c.id);
+      toast(message || "Campaign locks reconciled", "success");
+      await Promise.all([
+        loadProgress(c.id),
+        loadSelectedDetail(c.id),
+        loadCampaigns(listPage),
+        loadRecipients(c.id, recPage),
+      ]);
+    } catch (err: unknown) {
+      toast(err instanceof Error ? err.message : "Failed to reconcile campaign", "error");
+    } finally {
+      setReconciling(false);
+    }
+  };
+
+  const handleRetryOutboxDispatch = async () => {
+    if (!selectedCampaignId) return;
+    setDispatchingOutbox(true);
+    try {
+      const includeFailed = Boolean(progress?.outbox && progress.outbox.failed > 0);
+      const { message } = await api.dispatchMailOutbox(eventId, {
+        includeFailed,
+      });
+      toast(message || "Outbox dispatch triggered", "success");
+      await Promise.all([
+        loadProgress(selectedCampaignId),
+        loadCampaigns(listPage),
+      ]);
+    } catch (err: unknown) {
+      toast(err instanceof Error ? err.message : "Failed to dispatch outbox", "error");
+    } finally {
+      setDispatchingOutbox(false);
+    }
+  };
+
   const handleConfirmCancel = async () => {
     if (!cancelConfirm) return;
     setActionBusy(true);
-    if (processingId === cancelConfirm.id) stopBatchLoop();
     try {
       const { campaign: updated, message } = await api.cancelMailCampaign(
         eventId,
@@ -480,7 +577,11 @@ export default function MailCampaignsPanel({
       setCancelConfirm(null);
       setSelectedCampaign(updated);
       toast(message || "Campaign cancelled", "info");
-      await Promise.all([loadCampaigns(listPage), loadRecipients(updated.id, recPage)]);
+      await Promise.all([
+        loadProgress(updated.id),
+        loadCampaigns(listPage),
+        loadRecipients(updated.id, recPage),
+      ]);
     } catch (err: unknown) {
       toast(err instanceof Error ? err.message : "Failed to cancel campaign", "error");
     } finally {
@@ -488,56 +589,68 @@ export default function MailCampaignsPanel({
     }
   };
 
-  const eligibleTotal = selectedCampaign
-    ? selectedCampaign.totalEligible ||
-      selectedCampaign.totalAccepted +
-        selectedCampaign.totalPending +
-        selectedCampaign.totalFailed +
-        selectedCampaign.totalUnknown
-    : 0;
-  const completedCount = selectedCampaign
-    ? selectedCampaign.totalAccepted +
-      selectedCampaign.totalFailed +
-      selectedCampaign.totalUnknown
-    : 0;
+  // Monitor derived metrics from GET /progress (with graceful fallback to selectedCampaign)
+  const counts = progress?.counts ?? {
+    totalRecipients:
+      selectedCampaign?.totalSelected ??
+      (selectedCampaign
+        ? selectedCampaign.totalAccepted +
+          selectedCampaign.totalPending +
+          selectedCampaign.totalFailed +
+          selectedCampaign.totalUnknown +
+          selectedCampaign.totalSkipped
+        : 0),
+    pending: selectedCampaign?.totalPending ?? 0,
+    processing: 0,
+    acceptedBySmtp: selectedCampaign?.totalAccepted ?? 0,
+    failed: selectedCampaign?.totalFailed ?? 0,
+    skipped: selectedCampaign?.totalSkipped ?? 0,
+    unknown: selectedCampaign?.totalUnknown ?? 0,
+  };
+
+  const eligibleTotal = Math.max(
+    0,
+    counts.acceptedBySmtp + counts.pending + counts.processing + counts.failed + counts.unknown
+  );
+  const completedCount = counts.acceptedBySmtp + counts.failed + counts.unknown;
   const pct =
     eligibleTotal > 0 ? Math.min(100, Math.round((completedCount / eligibleTotal) * 100)) : 0;
-  const totalSelectedCount = selectedCampaign
-    ? Math.max(
-        selectedCampaign.totalSelected ?? 0,
-        completedCount + selectedCampaign.totalPending + selectedCampaign.totalSkipped
-      )
-    : 0;
-  const acceptedBarPct =
-    selectedCampaign && totalSelectedCount > 0
-      ? Math.min(100, (selectedCampaign.totalAccepted / totalSelectedCount) * 100)
-      : 0;
-  const unknownBarPct =
-    selectedCampaign && totalSelectedCount > 0
-      ? Math.min(100, (selectedCampaign.totalUnknown / totalSelectedCount) * 100)
-      : 0;
-  const failedBarPct =
-    selectedCampaign && totalSelectedCount > 0
-      ? Math.min(100, (selectedCampaign.totalFailed / totalSelectedCount) * 100)
-      : 0;
-  const skippedBarPct =
-    selectedCampaign && totalSelectedCount > 0
-      ? Math.min(100, (selectedCampaign.totalSkipped / totalSelectedCount) * 100)
-      : 0;
 
-  const toggleRecStatusFilter = (target: MailRecipientStatus) => {
-    setRecStatus((prev) => (prev === target ? "" : target));
+  const totalBarDenom = Math.max(
+    1,
+    counts.totalRecipients,
+    completedCount + counts.pending + counts.processing + counts.skipped
+  );
+  const acceptedBarPct = Math.min(100, (counts.acceptedBySmtp / totalBarDenom) * 100);
+  const processingBarPct = Math.min(100, (counts.processing / totalBarDenom) * 100);
+  const unknownBarPct = Math.min(100, (counts.unknown / totalBarDenom) * 100);
+  const failedBarPct = Math.min(100, (counts.failed / totalBarDenom) * 100);
+  const skippedBarPct = Math.min(100, (counts.skipped / totalBarDenom) * 100);
+
+  const monitorQuota = progress?.quota ?? selectedCampaign?.quota;
+  const monitorPauseReason = progress?.pauseReason ?? selectedCampaign?.pauseReason;
+  const monitorStoppedReason = progress?.stoppedReason ?? selectedCampaign?.stoppedReason;
+  const outbox = progress?.outbox;
+
+  const jumpToUnknownRecipients = () => {
+    setRecStatus("UNKNOWN");
     setRecPage(1);
+    recipientsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+
+  const canRetryFailed =
+    activeStatus === "PAUSED" ||
+    activeStatus === "PAUSED_DAILY_LIMIT" ||
+    activeStatus === "COMPLETED" ||
+    activeStatus === "FAILED";
 
   return (
     <div className="space-y-5">
       {/* Campaigns Toolbar */}
-      <div className="card p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="card flex flex-wrap items-center justify-between gap-4 p-5">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-sm font-semibold text-white">Campaigns</h2>
           <select
-            className="input !w-auto text-xs"
+            className="input !w-auto"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value as MailCampaignStatus | "");
@@ -556,7 +669,7 @@ export default function MailCampaignsPanel({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className="btn py-1.5 px-3 text-xs"
+            className="btn"
             onClick={() => {
               void loadCampaigns(listPage);
               void loadSelectedDetail(selectedCampaignId);
@@ -569,7 +682,7 @@ export default function MailCampaignsPanel({
           </button>
           <button
             type="button"
-            className="btn btn-primary py-1.5 px-3.5 text-xs"
+            className="btn btn-primary"
             onClick={onNewCampaignClick}
           >
             + New Campaign
@@ -622,14 +735,14 @@ export default function MailCampaignsPanel({
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-white">{c.name}</span>
                         <Badge value={c.status} />
-                        {processingId === c.id && (
+                        {c.status === "SENDING" && (
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-[#9ef587]" />
                         )}
                       </div>
-                      <div className="truncate text-xs text-zinc-400">{c.subject}</div>
+                      <div className="truncate text-sm text-zinc-400">{c.subject}</div>
                     </div>
 
-                    <div className="flex items-center gap-5 text-xs">
+                    <div className="flex items-center gap-5 text-sm">
                       <div className="text-right space-y-1.5">
                         <div className="font-mono font-semibold text-zinc-200 tabular-nums">
                           {c.totalAccepted} / {total} accepted
@@ -648,10 +761,6 @@ export default function MailCampaignsPanel({
                             />
                           )}
                         </div>
-                      </div>
-                      <div className="text-right hidden sm:block">
-                        <div className="text-zinc-300">{fmtTime(c.createdAt)}</div>
-                        <div className="text-[11px] text-zinc-500">Created</div>
                       </div>
                     </div>
                   </button>
@@ -676,17 +785,14 @@ export default function MailCampaignsPanel({
       {/* Selected Campaign Monitor */}
       {selectedCampaign && (
         <div className="card p-6 space-y-5">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.08] pb-5">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h3 className="text-lg font-bold text-white">{selectedCampaign.name}</h3>
-                <Badge value={selectedCampaign.status} />
-                <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium text-zinc-300">
-                  {selectedCampaign.codeFormat}
-                </span>
+                <Badge value={activeStatus ?? selectedCampaign.status} />
                 {detailLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />}
               </div>
-              <p className="text-xs text-zinc-400">{selectedCampaign.subject}</p>
+              <p className="text-sm text-zinc-400">{selectedCampaign.subject}</p>
             </div>
 
             {/* Action Matrix */}
@@ -699,40 +805,28 @@ export default function MailCampaignsPanel({
                 View Details
               </button>
 
-              {(selectedCampaign.status === "DRAFT" || selectedCampaign.status === "READY") && (
-                <button
-                  type="button"
-                  className="btn btn-primary py-1.5 px-3.5 text-xs"
-                  disabled={actionBusy}
-                  onClick={() => void handleStart(selectedCampaign)}
-                >
-                  Start &amp; Send
-                </button>
+              {(activeStatus === "DRAFT" || activeStatus === "READY") && (
+                <>
+                  <button
+                    type="button"
+                    className="btn py-1.5 px-3 text-xs"
+                    disabled={actionBusy || editLoading}
+                    onClick={() => void handleEditClick(selectedCampaign)}
+                  >
+                    {editLoading ? "Loading..." : "Edit"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary py-1.5 px-3.5 text-xs"
+                    disabled={actionBusy}
+                    onClick={() => void handleStart(selectedCampaign)}
+                  >
+                    Start &amp; Send
+                  </button>
+                </>
               )}
 
-              {selectedCampaign.status === "READY" && (
-                <button
-                  type="button"
-                  className="btn py-1.5 px-3 text-xs"
-                  disabled={actionBusy}
-                  onClick={() => void handlePause(selectedCampaign)}
-                >
-                  Pause
-                </button>
-              )}
-
-              {selectedCampaign.status === "SENDING" && processingId !== selectedCampaign.id && (
-                <button
-                  type="button"
-                  className="btn btn-primary py-1.5 px-3.5 text-xs"
-                  disabled={actionBusy}
-                  onClick={() => void runBatchLoop(selectedCampaign.id)}
-                >
-                  Process Batches
-                </button>
-              )}
-
-              {selectedCampaign.status === "SENDING" && (
+              {activeStatus === "READY" && (
                 <button
                   type="button"
                   className="btn py-1.5 px-3 text-xs"
@@ -743,9 +837,38 @@ export default function MailCampaignsPanel({
                 </button>
               )}
 
-              {(selectedCampaign.status === "PAUSED" ||
-                selectedCampaign.status === "PAUSED_DAILY_LIMIT" ||
-                selectedCampaign.status === "FAILED") && (
+              {activeStatus === "SENDING" && (
+                <>
+                  <button
+                    type="button"
+                    className="btn py-1.5 px-3 text-xs"
+                    disabled={actionBusy || fallbackBusy}
+                    title="Optional manual fallback: process a single batch now"
+                    onClick={() => void handleManualProcessFallback(selectedCampaign)}
+                  >
+                    {fallbackBusy ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Processing...
+                      </>
+                    ) : (
+                      "Run Batch Fallback"
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn py-1.5 px-3 text-xs"
+                    disabled={actionBusy}
+                    onClick={() => void handlePause(selectedCampaign)}
+                  >
+                    Pause
+                  </button>
+                </>
+              )}
+
+              {(activeStatus === "PAUSED" ||
+                activeStatus === "PAUSED_DAILY_LIMIT" ||
+                activeStatus === "FAILED") && (
                 <button
                   type="button"
                   className="btn btn-primary py-1.5 px-3.5 text-xs"
@@ -756,241 +879,252 @@ export default function MailCampaignsPanel({
                 </button>
               )}
 
-              {(selectedCampaign.status === "PAUSED" ||
-                selectedCampaign.status === "PAUSED_DAILY_LIMIT" ||
-                selectedCampaign.status === "COMPLETED" ||
-                selectedCampaign.status === "FAILED") &&
-                selectedCampaign.totalFailed > 0 && (
+              {canRetryFailed && counts.failed > 0 && (
+                <div className="inline-flex items-center">
                   <button
                     type="button"
-                    className="btn py-1.5 px-3 text-xs"
+                    className="btn rounded-r-none border-r-0 py-1.5 px-3 text-xs"
                     disabled={actionBusy}
-                    title="Re-queues FAILED recipients only (never UNKNOWN or Accepted by SMTP)"
-                    onClick={() => void handleRetryFailed(selectedCampaign)}
+                    title="Re-queues temporary/auth FAILED recipients with autoStart=true"
+                    onClick={() =>
+                      void executeRetry(selectedCampaign, {
+                        includePermanent: false,
+                        autoStart: true,
+                      })
+                    }
                   >
-                    Retry Failed ({selectedCampaign.totalFailed})
+                    Retry Failed ({counts.failed})
                   </button>
-                )}
+                  <button
+                    type="button"
+                    className="btn rounded-l-none py-1.5 px-2 text-xs text-zinc-300"
+                    disabled={actionBusy}
+                    title="Advanced retry options (permanent 5xx bounces / autoStart)"
+                    onClick={() => {
+                      setRetryIncludePermanent(false);
+                      setRetryAutoStart(true);
+                      setRetryModalCampaign(selectedCampaign);
+                    }}
+                  >
+                    Options
+                  </button>
+                </div>
+              )}
 
-              {selectedCampaign.status !== "COMPLETED" &&
-                selectedCampaign.status !== "CANCELLED" && (
-                  <button
-                    type="button"
-                    className="btn py-1.5 px-3 text-xs border-rose-500/30 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
-                    disabled={actionBusy}
-                    onClick={() => setCancelConfirm(selectedCampaign)}
-                  >
-                    Cancel
-                  </button>
-                )}
+              {(activeStatus === "SENDING" ||
+                activeStatus === "PAUSED" ||
+                activeStatus === "FAILED" ||
+                counts.processing > 0) && (
+                <button
+                  type="button"
+                  className="btn py-1.5 px-3 text-xs text-zinc-300"
+                  disabled={actionBusy || reconciling}
+                  title="Recover stale processing leases or locks for this campaign"
+                  onClick={() => void handleReconcile(selectedCampaign)}
+                >
+                  <Wrench className="h-3.5 w-3.5" />
+                  {reconciling ? "Reconciling..." : "Reconcile"}
+                </button>
+              )}
+
+              {activeStatus !== "COMPLETED" && activeStatus !== "CANCELLED" && (
+                <button
+                  type="button"
+                  className="btn py-1.5 px-3 text-xs border-rose-500/30 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                  disabled={actionBusy}
+                  onClick={() => setCancelConfirm(selectedCampaign)}
+                >
+                  Cancel
+                </button>
+              )}
             </div>
           </div>
 
-          {batchNote && processingId === selectedCampaign.id && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-4 py-2.5 text-xs text-[#b5f9a3]">
+          {/* Background Sending Banner */}
+          {activeStatus === "SENDING" && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 text-sm text-[#b5f9a3]">
               <div className="flex items-center gap-2">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#9ef587]" />
-                <span>{batchNote}</span>
+                <span>Sending in the background. You can leave this page.</span>
               </div>
-              {selectedCampaign.quota && (
-                <span className="font-mono tabular-nums">
-                  Today: {selectedCampaign.quota.usedToday}/{selectedCampaign.quota.dailyLimit}
-                </span>
-              )}
             </div>
           )}
 
-          {(selectedCampaign.pauseReason ||
-            selectedCampaign.stoppedReason ||
-            selectedCampaign.status === "PAUSED") &&
-            selectedCampaign.status !== "PAUSED_DAILY_LIMIT" && (
+          {/* Outbox Health Warning */}
+          {outbox && (outbox.pending > 0 || outbox.failed > 0) && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+            >
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+                <span>
+                  Some emails need another delivery attempt:{" "}
+                  <strong className="text-white">{outbox.pending}</strong> pending,{" "}
+                  <strong className="text-rose-200">{outbox.failed}</strong> failed.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn border-amber-400/35 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25"
+                disabled={dispatchingOutbox}
+                onClick={() => void handleRetryOutboxDispatch()}
+              >
+                <RefreshCw className={`h-3 w-3 ${dispatchingOutbox ? "animate-spin" : ""}`} />
+                {dispatchingOutbox ? "Dispatching..." : "Retry Dispatch"}
+              </button>
+            </div>
+          )}
+
+          {/* Unknown Recipients Warning Banner */}
+          {counts.unknown > 0 && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+            >
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+                <span>
+                  <strong className="text-white">{counts.unknown}</strong> recipient
+                  {counts.unknown === 1 ? " has" : "s have"} an uncertain delivery status. Check
+                  these recipients before retrying.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn border-amber-400/35 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25"
+                onClick={jumpToUnknownRecipients}
+              >
+                Review recipients
+              </button>
+            </div>
+          )}
+
+          {/* Pause / Stop Reason Banners */}
+          {(monitorPauseReason ||
+            monitorStoppedReason ||
+            activeStatus === "PAUSED") &&
+            activeStatus !== "PAUSED_DAILY_LIMIT" && (
               <div
                 role="alert"
-                className={`rounded-xl border px-4 py-3 text-xs ${
-                  selectedCampaign.status === "FAILED" ||
-                  selectedCampaign.pauseReason ||
-                  selectedCampaign.stoppedReason
+                className={`rounded-xl border px-4 py-3 text-sm ${
+                  activeStatus === "FAILED" || monitorPauseReason || monitorStoppedReason
                     ? "border-rose-500/30 bg-rose-500/10 text-rose-200"
                     : "border-amber-400/25 bg-amber-500/10 text-amber-200"
                 }`}
               >
                 <div className="font-semibold">
-                  {selectedCampaign.status === "PAUSED"
+                  {activeStatus === "PAUSED"
                     ? "Campaign Paused"
-                    : selectedCampaign.status === "FAILED"
-                    ? "Campaign Stopped"
-                    : "Processing Stopped"}
+                    : activeStatus === "FAILED"
+                    ? "Campaign Failed"
+                    : "Processing Notice"}
                 </div>
                 <div className="mt-0.5">
-                  {selectedCampaign.pauseReason ||
-                    selectedCampaign.stoppedReason ||
+                  {monitorPauseReason ||
+                    monitorStoppedReason ||
                     "Paused by admin. Click Resume to continue sending."}
                 </div>
               </div>
             )}
 
-          {selectedCampaign.status === "PAUSED_DAILY_LIMIT" && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+          {activeStatus === "PAUSED_DAILY_LIMIT" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
               <span>
-                Daily sending limit reached. Resume manually when today&apos;s quota is available.
+                {monitorPauseReason ||
+                  "Daily sending limit reached. Resume manually when today's quota is available."}
               </span>
-              {selectedCampaign.quota?.nextResetAt && (
+              {monitorQuota?.nextResetAt && (
                 <span className="font-mono text-amber-100">
-                  Reset: {fmtTime(selectedCampaign.quota.nextResetAt)}
+                  Reset: {fmtTimeIST(monitorQuota.nextResetAt)}
                 </span>
               )}
             </div>
           )}
 
-          {/* Segmented Progress Bar + Interactive 5 Filter Cards */}
+          {/* Campaign delivery progress */}
           <div className="space-y-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex flex-wrap items-baseline gap-2">
-                <span className="font-medium text-zinc-300">Progress</span>
-                <span className="text-[11px] text-zinc-400 tabular-nums">
-                  {completedCount} of {eligibleTotal} eligible processed
-                  {selectedCampaign.totalSkipped > 0
-                    ? ` · ${selectedCampaign.totalSkipped} skipped`
-                    : ""}
+                <span className="font-medium text-zinc-200">Delivery progress</span>
+                <span className="text-sm text-zinc-400 tabular-nums">
+                  {completedCount} of {eligibleTotal} recipients processed
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                {selectedCampaign.status === "SENDING" && (
-                  <span className="rounded-md bg-[#9ef587]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#9ef587]">
-                    Live
-                  </span>
-                )}
-                <span className="font-mono font-bold text-white tabular-nums">{pct}%</span>
+                <span className="font-mono text-base font-semibold text-white tabular-nums">{pct}%</span>
               </div>
             </div>
 
             <div
               className="relative flex h-3 w-full overflow-hidden rounded-full bg-white/[0.06] ring-1 ring-inset ring-white/[0.06] p-[1px] gap-[2px]"
               role="progressbar"
+              aria-label="Campaign delivery progress"
               aria-valuenow={pct}
               aria-valuemin={0}
               aria-valuemax={100}
             >
-              {selectedCampaign.totalAccepted > 0 && (
+              {counts.acceptedBySmtp > 0 && (
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-[#4ade80] to-[#9ef587] transition-all duration-500 ease-out"
                   style={{ width: `${acceptedBarPct}%`, minWidth: "6px" }}
-                  title={`Accepted by SMTP: ${selectedCampaign.totalAccepted}`}
+                  title={`Accepted by SMTP: ${counts.acceptedBySmtp}`}
                 />
               )}
-              {selectedCampaign.totalUnknown > 0 && (
+              {counts.processing > 0 && (
+                <div
+                  className="h-full rounded-full bg-sky-400 transition-all duration-500 ease-out"
+                  style={{ width: `${processingBarPct}%`, minWidth: "6px" }}
+                  title={`Processing: ${counts.processing}`}
+                />
+              )}
+              {counts.unknown > 0 && (
                 <div
                   className="h-full rounded-full bg-amber-400 transition-all duration-500 ease-out"
                   style={{ width: `${unknownBarPct}%`, minWidth: "6px" }}
-                  title={`Unknown: ${selectedCampaign.totalUnknown}`}
+                  title={`Unknown: ${counts.unknown}`}
                 />
               )}
-              {selectedCampaign.totalFailed > 0 && (
+              {counts.failed > 0 && (
                 <div
                   className="h-full rounded-full bg-rose-400 transition-all duration-500 ease-out"
                   style={{ width: `${failedBarPct}%`, minWidth: "6px" }}
-                  title={`Failed: ${selectedCampaign.totalFailed}`}
+                  title={`Failed: ${counts.failed}`}
                 />
               )}
-              {selectedCampaign.totalSkipped > 0 && (
+              {counts.skipped > 0 && (
                 <div
                   className="h-full rounded-full bg-zinc-500/45 transition-all duration-500 ease-out"
                   style={{ width: `${skippedBarPct}%`, minWidth: "6px" }}
-                  title={`Skipped: ${selectedCampaign.totalSkipped}`}
+                  title={`Skipped: ${counts.skipped}`}
                 />
               )}
-              {(selectedCampaign.status === "SENDING" ||
-                processingId === selectedCampaign.id) && (
+              {activeStatus === "SENDING" && (
                 <div className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/25 to-transparent animate-tmi-progress" />
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-              {(
-                [
-                  {
-                    status: "SENT" as MailRecipientStatus,
-                    label: "Accepted by SMTP",
-                    count: selectedCampaign.totalAccepted,
-                    base: "border-emerald-400/20 bg-emerald-500/10 hover:border-emerald-400/40",
-                    active: "ring-2 ring-[#9ef587]/65 border-[#9ef587]/50",
-                    titleClass: "text-zinc-300",
-                    numClass: "text-[#9ef587]",
-                  },
-                  {
-                    status: "PENDING" as MailRecipientStatus,
-                    label: "Pending",
-                    count: selectedCampaign.totalPending,
-                    base: "border-sky-400/20 bg-sky-500/10 hover:border-sky-400/40",
-                    active: "ring-2 ring-sky-400/65 border-sky-400/50",
-                    titleClass: "text-sky-200",
-                    numClass: "text-sky-300",
-                  },
-                  {
-                    status: "FAILED" as MailRecipientStatus,
-                    label: "Failed",
-                    count: selectedCampaign.totalFailed,
-                    base: "border-rose-400/20 bg-rose-500/10 hover:border-rose-400/40",
-                    active: "ring-2 ring-rose-400/65 border-rose-400/50",
-                    titleClass: "text-rose-200",
-                    numClass: "text-rose-300",
-                  },
-                  {
-                    status: "SKIPPED" as MailRecipientStatus,
-                    label: "Skipped",
-                    count: selectedCampaign.totalSkipped,
-                    base: "border-white/10 bg-white/[0.03] hover:border-white/25",
-                    active: "ring-2 ring-white/45 border-white/35",
-                    titleClass: "text-zinc-400",
-                    numClass: "text-zinc-200",
-                  },
-                  {
-                    status: "UNKNOWN" as MailRecipientStatus,
-                    label: "Unknown",
-                    count: selectedCampaign.totalUnknown,
-                    base: "border-amber-400/20 bg-amber-500/10 hover:border-amber-400/40",
-                    active: "ring-2 ring-amber-400/65 border-amber-400/50",
-                    titleClass: "text-amber-200",
-                    numClass: "text-amber-300",
-                  },
-                ]
-              ).map((card) => {
-                const isSelected = recStatus === card.status;
-                return (
-                  <button
-                    key={card.status}
-                    type="button"
-                    onClick={() => toggleRecStatusFilter(card.status)}
-                    title={`Click to filter by ${card.label}`}
-                    className={`rounded-xl border px-3.5 py-2.5 text-left transition-all duration-150 hover:-translate-y-0.5 ${card.base} ${
-                      isSelected ? card.active : ""
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className={`text-[11px] ${card.titleClass}`}>{card.label}</span>
-                      {isSelected && (
-                        <span className="rounded px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wider bg-white/10 text-white">
-                          Active
-                        </span>
-                      )}
-                    </div>
-                    <div className={`mt-0.5 text-xl font-bold tabular-nums ${card.numClass}`}>
-                      {card.count}
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap gap-x-6 gap-y-2 border-t border-white/[0.08] pt-3 text-sm">
+              <span className="text-zinc-300">
+                Sent <strong className="ml-1 text-emerald-200 tabular-nums">{counts.acceptedBySmtp}</strong>
+              </span>
+              <span className="text-zinc-300">
+                In progress <strong className="ml-1 text-sky-200 tabular-nums">{counts.pending + counts.processing}</strong>
+              </span>
+              <span className="text-zinc-300">
+                Needs attention <strong className="ml-1 text-amber-200 tabular-nums">{counts.failed + counts.unknown}</strong>
+              </span>
             </div>
           </div>
 
           {/* Recipients Delivery Log */}
-          <div className="space-y-3 border-t border-white/[0.08] pt-4">
+          <div ref={recipientsSectionRef} className="space-y-3 border-t border-white/[0.08] pt-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <h4 className="text-sm font-semibold text-white">Recipients ({recTotal})</h4>
-                {(selectedCampaign.totalFailed > 0 || selectedCampaign.totalUnknown > 0) && (
-                  <p className="text-[11px] text-zinc-400">
-                    Retry Failed only re-queues FAILED recipients — never UNKNOWN or Accepted by SMTP.
+                {(counts.failed > 0 || counts.unknown > 0) && (
+                  <p className="text-sm text-zinc-400">
+                    Check uncertain deliveries before retrying recipients.
                   </p>
                 )}
               </div>
@@ -1009,20 +1143,36 @@ export default function MailCampaignsPanel({
                 >
                   <input
                     type="text"
-                    className="input !w-48 text-xs"
-                    placeholder="Name, email, Order/Scan ID"
+                    className="input !w-52"
+                    placeholder="Search name, email or ID"
                     value={recSearchDraft}
                     onChange={(e) => setRecSearchDraft(e.target.value)}
                   />
-                  <button type="submit" className="btn py-1.5 px-3 text-xs">
-                    Find
+                  <button type="submit" className="btn">
+                    Search
                   </button>
                 </form>
+
+                <select
+                  className="input !w-auto"
+                  aria-label="Filter recipients by status"
+                  value={recStatus}
+                  onChange={(e) => {
+                    setRecStatus(e.target.value as MailRecipientStatus | "");
+                    setRecPage(1);
+                  }}
+                >
+                  {RECIPIENT_STATUS_OPTIONS.map((option) => (
+                    <option key={option.value || "all"} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
 
                 {(recStatus !== "" || recSearchApplied !== "") && (
                   <button
                     type="button"
-                    className="btn py-1.5 px-3 text-xs text-zinc-300"
+                    className="btn text-zinc-300"
                     onClick={() => {
                       setRecStatus("");
                       setRecSearchDraft("");
@@ -1036,36 +1186,13 @@ export default function MailCampaignsPanel({
 
                 <button
                   type="button"
-                  className="btn py-1.5 px-3 text-xs"
+                  className="btn"
                   disabled={recLoading}
                   onClick={() => void loadRecipients(selectedCampaign.id, recPage)}
                 >
                   {recLoading ? "Refreshing..." : "Refresh"}
                 </button>
               </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {RECIPIENT_STATUS_OPTIONS.map((o) => {
-                const active = recStatus === o.value;
-                return (
-                  <button
-                    key={o.value || "all"}
-                    type="button"
-                    onClick={() => {
-                      setRecStatus(o.value);
-                      setRecPage(1);
-                    }}
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-all duration-150 ${
-                      active
-                        ? "border-[#9ef587]/50 bg-[#9ef587]/15 text-[#9ef587]"
-                        : "border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/20 hover:text-zinc-200"
-                    }`}
-                  >
-                    {o.label}
-                  </button>
-                );
-              })}
             </div>
 
             <div className="overflow-hidden rounded-xl border border-white/[0.08]">
@@ -1084,90 +1211,74 @@ export default function MailCampaignsPanel({
                     cell: (r) => (
                       <div>
                         <div className="font-medium text-zinc-100">{r.recipientName}</div>
-                        <div className="text-xs text-zinc-400">{r.recipientEmail || "—"}</div>
-                      </div>
-                    ),
-                  },
-                  {
-                    header: "Order / Scan ID",
-                    cell: (r) => (
-                      <div className="space-y-0.5 font-mono text-xs">
-                        <div className="text-zinc-200">{r.orderId}</div>
-                        {r.scanId && <div className="text-[#9ef587]">{r.scanId}</div>}
+                        <div className="text-sm text-zinc-400">{r.recipientEmail || "—"}</div>
                       </div>
                     ),
                   },
                   {
                     header: "Status",
                     cell: (r) => (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge value={r.status === "SENT" ? "Accepted by SMTP" : r.status} />
-                        {r.failureType && r.status !== "SENT" && (
-                          <Badge value={r.failureType} />
-                        )}
-                      </div>
+                      <Badge value={r.status === "SENT" ? "Sent" : r.status} />
                     ),
                   },
                   {
-                    header: "Attempts",
-                    cell: (r) => (
-                      <span className="font-mono text-xs text-zinc-300 tabular-nums">
-                        {r.attempts}
-                      </span>
-                    ),
-                  },
-                  {
-                    header: "SMTP Result",
+                    header: "Last update",
                     cell: (r) => {
                       if (r.status === "SENT" || r.sentAt) {
                         return (
-                          <span
-                            className="inline-flex items-center gap-1.5 text-xs text-zinc-300"
-                            title={r.providerMessageId ?? undefined}
-                          >
-                            <span className="h-1.5 w-1.5 rounded-full bg-[#9ef587]" />
-                            {r.sentAt ? fmtTime(r.sentAt) : "Accepted by SMTP"}
+                          <span className="text-sm text-zinc-300">
+                            {r.sentAt ? fmtTimeIST(r.sentAt) : "Sent"}
                           </span>
                         );
                       }
                       if (r.status === "UNKNOWN" || r.failureType === "UNKNOWN") {
-                        return (
-                          <div className="space-y-0.5 text-xs text-amber-200">
-                            <div>
-                              Connection lost after SMTP submission — may already be sent. Not auto-retried to avoid duplicate codes.
-                            </div>
-                            {r.lastError && <div className="text-amber-300/80">{r.lastError}</div>}
-                          </div>
-                        );
+                        return <span className="text-sm text-amber-200">Needs review</span>;
                       }
-                      if (r.lastError || r.failureType) {
-                        return (
-                          <div className="space-y-0.5 text-xs">
-                            {r.lastError && <div className="text-rose-300">{r.lastError}</div>}
-                            {r.failureType === "TEMPORARY" || r.retryable ? (
-                              <div className="text-[11px] text-zinc-400">
-                                Temporary — auto-retrying (up to 3 attempts)
-                                {r.nextAttemptAt ? ` · Next ${fmtTime(r.nextAttemptAt)}` : ""}
-                              </div>
-                            ) : r.failureType === "AUTHENTICATION" ? (
-                              <div className="text-[11px] text-zinc-400">
-                                SMTP auth error — check server credentials and Resume
-                              </div>
-                            ) : r.failureType === "PERMANENT" || r.status === "FAILED" ? (
-                              <div className="text-[11px] text-zinc-400">
-                                Permanent 5xx rejection — will not auto-retry
-                              </div>
-                            ) : null}
-                          </div>
-                        );
+                      if (r.status === "FAILED") {
+                        return <span className="text-sm text-rose-200">Check delivery details</span>;
                       }
                       if (r.lastAttemptAt) {
                         return (
-                          <span className="text-xs text-zinc-400">{fmtTime(r.lastAttemptAt)}</span>
+                          <span className="text-sm text-zinc-400">{fmtTimeIST(r.lastAttemptAt)}</span>
                         );
                       }
-                      return <span className="text-xs text-zinc-500">—</span>;
+                      return <span className="text-sm text-zinc-500">—</span>;
                     },
+                  },
+                  {
+                    header: "Actions",
+                    cell: (r) => (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setInspectingRecipient(r)}
+                          className={`btn ${
+                            r.status === "UNKNOWN"
+                              ? "border-amber-400/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25"
+                              : "text-zinc-300"
+                          }`}
+                        >
+                          {r.status === "UNKNOWN" ? "Review" : "Details"}
+                        </button>
+                        {r.status === "FAILED" && canRetryFailed && (
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() =>
+                              void executeRetry(selectedCampaign, {
+                                recipientIds: [r.id],
+                                includePermanent: r.failureType === "PERMANENT",
+                                autoStart: true,
+                              })
+                            }
+                            className="btn"
+                            title="Retry this recipient"
+                          >
+                            Retry
+                          </button>
+                        )}
+                      </div>
+                    ),
                   },
                 ]}
               />
@@ -1185,6 +1296,107 @@ export default function MailCampaignsPanel({
             </div>
           </div>
         </div>
+      )}
+
+      {/* UNKNOWN / RECIPIENT INSPECTION & RESOLUTION DRAWER */}
+      <UnknownRecipientDrawer
+        eventId={eventId}
+        campaignId={selectedCampaign?.id ?? ""}
+        recipient={inspectingRecipient}
+        onClose={() => setInspectingRecipient(null)}
+        onResolved={(res) => {
+          if (res.quota) onQuotaChanged(res.quota);
+          if (selectedCampaignId) {
+            void loadProgress(selectedCampaignId);
+            void loadSelectedDetail(selectedCampaignId);
+            void loadRecipients(selectedCampaignId, recPage);
+            void loadCampaigns(listPage);
+          }
+        }}
+        toast={toast}
+      />
+
+      {/* RETRY FAILED OPTIONS MODAL */}
+      {retryModalCampaign && (
+        <Modal
+          title="Retry Failed Recipients"
+          onClose={() => {
+            if (!actionBusy) setRetryModalCampaign(null);
+          }}
+        >
+          <div className="space-y-4 text-xs">
+            <p className="text-sm text-zinc-300">
+              Configure how failed recipients in{" "}
+              <strong className="text-white">{retryModalCampaign.name}</strong> should be re-queued.
+            </p>
+
+            <label className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 accent-[#9ef587]"
+                checked={retryAutoStart}
+                onChange={(e) => setRetryAutoStart(e.target.checked)}
+              />
+              <div>
+                <div className="font-medium text-white">Start sending immediately (autoStart)</div>
+                <div className="mt-0.5 text-zinc-400">
+                  Uncheck to move the campaign to READY first without starting immediately.
+                </div>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 accent-[#9ef587]"
+                checked={retryIncludePermanent}
+                onChange={(e) => setRetryIncludePermanent(e.target.checked)}
+              />
+              <div>
+                <div className="font-medium text-amber-100">
+                  Include permanent 5xx bounces (includePermanent)
+                </div>
+                <div className="mt-0.5 text-amber-200/80">
+                  By default only temporary and auth failures are retried. Enable this only if
+                  recipient addresses or domain rules were fixed.
+                </div>
+              </div>
+            </label>
+
+            <div className="flex justify-end gap-2 border-t border-white/[0.08] pt-4">
+              <button
+                type="button"
+                className="btn"
+                disabled={actionBusy}
+                onClick={() => setRetryModalCampaign(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={actionBusy}
+                onClick={() =>
+                  void executeRetry(retryModalCampaign, {
+                    includePermanent: retryIncludePermanent,
+                    autoStart: retryAutoStart,
+                  })
+                }
+              >
+                {actionBusy ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Retrying...
+                  </>
+                ) : retryAutoStart ? (
+                  "Retry & Start"
+                ) : (
+                  "Queue to READY"
+                )}
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {/* RESUME DAILY LIMIT CONFIRM MODAL */}
@@ -1207,7 +1419,7 @@ export default function MailCampaignsPanel({
                 <div className="text-xs text-zinc-400">Next Reset</div>
                 <div className="mt-1 text-xs font-mono text-zinc-200">
                   {resumePrompt.quota?.nextResetAt
-                    ? fmtTime(resumePrompt.quota.nextResetAt)
+                    ? fmtTimeIST(resumePrompt.quota.nextResetAt)
                     : "—"}
                 </div>
               </div>
@@ -1267,7 +1479,7 @@ export default function MailCampaignsPanel({
               <div>
                 <div className="text-zinc-400">Pass Format &amp; Created</div>
                 <div className="mt-1 text-zinc-200">
-                  {templatePreviewCampaign.codeFormat} · {fmtTime(templatePreviewCampaign.createdAt)}
+                  {templatePreviewCampaign.codeFormat} · {fmtTimeIST(templatePreviewCampaign.createdAt)}
                 </div>
               </div>
             </div>

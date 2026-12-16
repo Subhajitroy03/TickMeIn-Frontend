@@ -8,11 +8,15 @@ import {
   getDefaultAllowedRoute,
   normalizeAdminProfile,
 } from "../lib/permissions";
+import { fmtTimeIST } from "../lib/format";
 import {
   ApiError,
   cancelMailCampaign,
   createMailCampaign,
+  dispatchMailOutbox,
   getMailCampaign,
+  getMailCampaignProgress,
+  getMailCampaignRecipientDetail,
   getMailReadiness,
   listMailCampaignRecipients,
   listMailCampaigns,
@@ -20,10 +24,13 @@ import {
   pauseMailCampaign,
   previewMail,
   processMailCampaignBatch,
+  reconcileMailCampaign,
+  resolveMailCampaignRecipient,
   resumeMailCampaign,
   retryMailCampaign,
   sendTestMail,
   startMailCampaign,
+  updateMailCampaign,
 } from "../lib/api";
 import {
   DEFAULT_EMAIL_LAYOUT,
@@ -687,6 +694,333 @@ test.describe("Bulk Email Campaign API client integration", () => {
         return jsonResponse(404, { success: false, message: "Not found" });
         };
       })(),
+    );
+  });
+
+  test.it("supports progress polling, campaign editing, retry options, UNKNOWN resolution, reconcile, outbox dispatch & IST formatting", async () => {
+    const eventId = "evt-mail-3";
+    const campaignId = "cmp-edit-1";
+    const recipientId = "rec-unknown-1";
+
+    assert.equal(fmtTimeIST("2026-12-12T18:30:00.000Z"), "13 Dec 2026, 00:00 IST");
+
+    await withMockFetch(
+      async (requests) => {
+        const progress = await getMailCampaignProgress(eventId, campaignId);
+        assert.equal(progress.status, "SENDING");
+        assert.equal(progress.counts.totalRecipients, 120);
+        assert.equal(progress.counts.acceptedBySmtp, 80);
+        assert.equal(progress.counts.processing, 5);
+        assert.equal(progress.counts.unknown, 2);
+        assert.equal(progress.quota.usedToday, 82);
+        assert.equal(progress.quota.rateLimitUsedInWindow, 24);
+        assert.equal(progress.quota.rateLimitRemainingInWindow, 36);
+        assert.equal(progress.outbox?.pending, 1);
+        assert.equal(progress.outbox?.failed, 1);
+        assert.equal(progress.timestamps.lastProcessedAt, "2026-12-12T10:05:00.000Z");
+
+        await assert.rejects(
+          () =>
+            updateMailCampaign(eventId, campaignId, {
+              name: "Updated Campaign",
+              saveAsDraft: false,
+            }),
+          (err: unknown) =>
+            err instanceof ApiError &&
+            err.status === 422 &&
+            err.code === "RECIPIENT_CONFIRMATION_REQUIRED",
+        );
+
+        const updated = await updateMailCampaign(eventId, campaignId, {
+          name: "Updated Campaign",
+          subject: "Updated Subject",
+          saveAsDraft: false,
+          confirmExcludeInvalid: true,
+        });
+        assert.equal(updated.campaign.name, "Updated Campaign");
+        assert.equal(updated.campaign.status, "READY");
+        const updateBody = JSON.parse(requests[2]?.bodyText ?? "{}") as Record<string, unknown>;
+        assert.equal(updateBody.confirmExcludeInvalid, true);
+        assert.equal(updateBody.saveAsDraft, false);
+
+        const retried = await retryMailCampaign(eventId, campaignId, {
+          includePermanent: true,
+          recipientIds: ["rec-f-1"],
+          autoStart: false,
+        });
+        assert.equal(retried.campaign.status, "READY");
+        assert.deepEqual(JSON.parse(requests[3]?.bodyText ?? "{}"), {
+          includePermanent: true,
+          recipientIds: ["rec-f-1"],
+          autoStart: false,
+        });
+
+        const recDetail = await getMailCampaignRecipientDetail(eventId, campaignId, recipientId);
+        assert.equal(recDetail.recipient.status, "UNKNOWN");
+        assert.equal(recDetail.attemptHistory?.length, 1);
+        assert.equal(recDetail.quotaReservations?.length, 1);
+
+        const resolvedSent = await resolveMailCampaignRecipient(eventId, campaignId, recipientId, {
+          resolution: "MARK_SENT",
+          providerMessageId: "<msg-1@smtp>",
+          note: "Verified in SMTP logs",
+        });
+        assert.equal(resolvedSent.result.recipient.status, "SENT");
+
+        await resolveMailCampaignRecipient(eventId, campaignId, recipientId, {
+          resolution: "MARK_FAILED",
+          releaseQuota: false,
+          note: "Confirmed bounce",
+        });
+
+        await resolveMailCampaignRecipient(eventId, campaignId, recipientId, {
+          resolution: "MARK_SKIPPED",
+          releaseQuota: false,
+        });
+
+        await resolveMailCampaignRecipient(eventId, campaignId, recipientId, {
+          resolution: "REQUEUE",
+          confirmNotSent: true,
+          autoStart: false,
+          note: "Verified unsent",
+        });
+
+        const reconciled = await reconcileMailCampaign(eventId, campaignId);
+        assert.equal(reconciled.result.recoveredCount, 2);
+
+        const dispatched = await dispatchMailOutbox(eventId, { includeFailed: true, limit: 25 });
+        assert.equal(dispatched.result.dispatched, 2);
+        assert.deepEqual(JSON.parse(requests[10]?.bodyText ?? "{}"), {
+          includeFailed: true,
+          limit: 25,
+        });
+
+        const batch = await processMailCampaignBatch(eventId, campaignId, 10);
+        assert.equal(batch.result.usedToday, 85);
+      },
+      (req) => {
+        const u = new URL(req.url);
+        if (u.pathname.endsWith(`/admin/events/${eventId}/mail/campaigns/${campaignId}/progress`) && req.method === "GET") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Progress",
+            data: {
+              status: "SENDING",
+              pauseReason: null,
+              counts: {
+                totalRecipients: 120,
+                pending: 33,
+                processing: 5,
+                acceptedBySmtp: 80,
+                failed: 0,
+                skipped: 0,
+                unknown: 2,
+              },
+              quota: {
+                quotaDate: "2026-12-12",
+                timezone: "Asia/Kolkata",
+                dailyLimit: 500,
+                acceptedToday: 80,
+                testAcceptedToday: 0,
+                unknownToday: 2,
+                reservedToday: 0,
+                usedToday: 82,
+                remainingToday: 418,
+                rateLimitPerMinute: 60,
+                rateLimitUsedInWindow: 24,
+                rateLimitRemainingInWindow: 36,
+                nextResetAt: "2026-12-12T18:30:00.000Z",
+              },
+              timestamps: {
+                createdAt: "2026-12-12T10:00:00.000Z",
+                startedAt: "2026-12-12T10:01:00.000Z",
+                pausedAt: null,
+                lastProcessedAt: "2026-12-12T10:05:00.000Z",
+                completedAt: null,
+                cancelledAt: null,
+                failedAt: null,
+              },
+              outbox: { pending: 1, failed: 1 },
+            },
+          });
+        }
+        if (u.pathname.endsWith(`/admin/events/${eventId}/mail/campaigns/${campaignId}`) && req.method === "PUT") {
+          const body = JSON.parse(req.bodyText ?? "{}") as { confirmExcludeInvalid?: boolean };
+          if (!body.confirmExcludeInvalid) {
+            return jsonResponse(422, {
+              success: false,
+              message: "Confirm exclusion",
+              error: {
+                code: "RECIPIENT_CONFIRMATION_REQUIRED",
+                details: {
+                  hasEmailField: true,
+                  totalSelected: 100,
+                  validCount: 95,
+                  missingEmailCount: 5,
+                  invalidEmailCount: 0,
+                  duplicateEmailCount: 0,
+                  eligibleCount: 95,
+                  excludedCount: 5,
+                },
+              },
+            });
+          }
+          return jsonResponse(200, {
+            success: true,
+            message: "Campaign updated",
+            data: {
+              id: campaignId,
+              eventId,
+              name: "Updated Campaign",
+              subject: "Updated Subject",
+              codeFormat: "QR",
+              status: "READY",
+              totalPending: 95,
+              totalAccepted: 0,
+              totalFailed: 0,
+              totalUnknown: 0,
+              totalSkipped: 5,
+              createdAt: "2026-12-12T10:00:00Z",
+              updatedAt: "2026-12-12T10:05:00Z",
+            },
+          });
+        }
+        if (u.pathname.endsWith(`/admin/events/${eventId}/mail/campaigns/${campaignId}/retry`) && req.method === "POST") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Retried",
+            data: {
+              id: campaignId,
+              eventId,
+              name: "Updated Campaign",
+              subject: "Updated Subject",
+              codeFormat: "QR",
+              status: "READY",
+              totalPending: 1,
+              totalAccepted: 80,
+              totalFailed: 0,
+              totalUnknown: 2,
+              totalSkipped: 0,
+              createdAt: "2026-12-12T10:00:00Z",
+              updatedAt: "2026-12-12T10:06:00Z",
+            },
+          });
+        }
+        if (
+          u.pathname.endsWith(
+            `/admin/events/${eventId}/mail/campaigns/${campaignId}/recipients/${recipientId}`,
+          ) &&
+          req.method === "GET"
+        ) {
+          return jsonResponse(200, {
+            success: true,
+            message: "OK",
+            data: {
+              recipient: {
+                id: recipientId,
+                campaignId,
+                attendeeId: "att-u-1",
+                recipientEmail: "pat@example.com",
+                recipientName: "Pat Lee",
+                orderId: "EVT-2",
+                status: "UNKNOWN",
+                failureType: "UNKNOWN",
+                attempts: 1,
+                lastError: "Socket closed after DATA",
+              },
+              attemptHistory: [
+                {
+                  id: "att-log-1",
+                  attemptNumber: 1,
+                  status: "UNKNOWN",
+                  errorMessage: "Socket closed after DATA",
+                  attemptedAt: "2026-12-12T10:03:00.000Z",
+                },
+              ],
+              quotaReservations: [
+                {
+                  id: "resv-1",
+                  quotaDate: "2026-12-12",
+                  status: "UNKNOWN",
+                  createdAt: "2026-12-12T10:03:00.000Z",
+                },
+              ],
+            },
+          });
+        }
+        if (
+          u.pathname.endsWith(
+            `/admin/events/${eventId}/mail/campaigns/${campaignId}/recipients/${recipientId}/resolve`,
+          ) &&
+          req.method === "POST"
+        ) {
+          const body = JSON.parse(req.bodyText ?? "{}") as { resolution: string };
+          const status =
+            body.resolution === "MARK_SENT"
+              ? "SENT"
+              : body.resolution === "MARK_FAILED"
+              ? "FAILED"
+              : body.resolution === "MARK_SKIPPED"
+              ? "SKIPPED"
+              : "PENDING";
+          return jsonResponse(200, {
+            success: true,
+            message: `Resolved as ${body.resolution}`,
+            data: {
+              recipient: {
+                id: recipientId,
+                campaignId,
+                attendeeId: "att-u-1",
+                recipientEmail: "pat@example.com",
+                recipientName: "Pat Lee",
+                orderId: "EVT-2",
+                status,
+                attempts: 1,
+              },
+            },
+          });
+        }
+        if (u.pathname.endsWith(`/admin/events/${eventId}/mail/campaigns/${campaignId}/reconcile`) && req.method === "POST") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Reconciled",
+            data: { recoveredCount: 2 },
+          });
+        }
+        if (u.pathname.endsWith(`/admin/events/${eventId}/mail/outbox/dispatch`) && req.method === "POST") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Dispatched",
+            data: { dispatched: 2 },
+          });
+        }
+        if (u.pathname.endsWith(`/admin/events/${eventId}/mail/campaigns/${campaignId}/process`) && req.method === "POST") {
+          return jsonResponse(200, {
+            success: true,
+            message: "Processed",
+            data: {
+              status: "SENDING",
+              processedInBatch: 3,
+              acceptedInBatch: 3,
+              failedInBatch: 0,
+              retriedInBatch: 0,
+              unknownInBatch: 0,
+              dailyLimit: 500,
+              acceptedToday: 83,
+              usedToday: 85,
+              remainingToday: 415,
+              totalAccepted: 83,
+              totalPending: 30,
+              totalFailed: 0,
+              totalUnknown: 2,
+              totalSkipped: 0,
+              hasMore: true,
+              rateLimited: false,
+            },
+          });
+        }
+        return jsonResponse(404, { success: false, message: "Not found" });
+      },
     );
   });
 });

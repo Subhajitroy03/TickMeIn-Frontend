@@ -26,6 +26,7 @@ import type {
   MailQuotaStatus,
   MailReadinessResponse,
   MailTemplateVariable,
+  UpdateMailCampaignInput,
 } from "@/lib/types";
 
 const DEFAULT_HTML_TEMPLATE = editorHtmlToTemplateHtml(
@@ -57,7 +58,10 @@ export default function MailComposerPanel({
   fallbackCodeFormat = "BARCODE",
   canViewAttendees,
   readiness,
+  editingCampaign = null,
   onCampaignCreated,
+  onCampaignUpdated,
+  onCancelEdit,
   onQuotaChanged,
   toast,
 }: {
@@ -68,10 +72,14 @@ export default function MailComposerPanel({
   fallbackCodeFormat?: CodeFormat;
   canViewAttendees: boolean;
   readiness: MailReadinessResponse | null;
+  editingCampaign?: MailCampaign | null;
   onCampaignCreated: (campaign: MailCampaign, startImmediately: boolean) => void;
+  onCampaignUpdated?: (campaign: MailCampaign, startImmediately: boolean) => void;
+  onCancelEdit?: () => void;
   onQuotaChanged: (quota?: MailQuotaStatus) => void;
   toast: (msg: string, kind?: "success" | "error" | "info") => void;
 }) {
+  const isEditing = Boolean(editingCampaign);
   const [variables, setVariables] = useState<MailTemplateVariable[]>([]);
   const [varsLoading, setVarsLoading] = useState(true);
   const [activeFields, setActiveFields] = useState<AttendeeFieldDefinition[]>([]);
@@ -85,7 +93,7 @@ export default function MailComposerPanel({
   const [codeFormat, setCodeFormat] = useState<CodeFormat>(fallbackCodeFormat);
 
   // Audience state
-  const [audienceMode, setAudienceMode] = useState<"ALL" | "FILTER" | "SELECTED">("ALL");
+  const [audienceMode, setAudienceMode] = useState<"KEEP" | "ALL" | "FILTER" | "SELECTED">("ALL");
   const [filterQ, setFilterQ] = useState("");
   const [fieldFilterDraft, setFieldFilterDraft] = useState<Record<string, string>>({});
   const [selectedAttendeeIds, setSelectedAttendeeIds] = useState<string[]>([]);
@@ -110,6 +118,7 @@ export default function MailComposerPanel({
   const [confirmExclusion, setConfirmExclusion] = useState<{
     summary: MailAudienceSummary;
     startImmediately: boolean;
+    saveAsDraft?: boolean;
   } | null>(null);
   const [editorResetSignal, setEditorResetSignal] = useState(0);
 
@@ -123,30 +132,73 @@ export default function MailComposerPanel({
           : Promise.resolve([] as AttendeeFieldDefinition[]),
       ]);
       setVariables(varRes.variables);
-      setCodeFormat(varRes.codeFormat || fallbackCodeFormat);
+      if (!editingCampaign) {
+        setCodeFormat(varRes.codeFormat || fallbackCodeFormat);
+      }
       setActiveFields(fieldsRes);
     } catch {
       setVariables([]);
-      setCodeFormat(fallbackCodeFormat);
+      if (!editingCampaign) {
+        setCodeFormat(fallbackCodeFormat);
+      }
     } finally {
       setVarsLoading(false);
     }
-  }, [eventId, canViewAttendees, fallbackCodeFormat]);
+  }, [eventId, canViewAttendees, fallbackCodeFormat, editingCampaign]);
 
   useEffect(() => {
-    setName("");
-    setSubject(eventName ? `Your ${eventName} Pass · {{order_id}}` : "Your Event Pass · {{order_id}}");
-    setHtmlBody(DEFAULT_HTML_TEMPLATE);
-    setEditorResetSignal((n) => n + 1);
-    setTextBody("");
-    setAudienceMode("ALL");
-    setFilterQ("");
-    setFieldFilterDraft({});
-    setSelectedAttendeeIds([]);
+    if (editingCampaign) {
+      setName(editingCampaign.name);
+      setSubject(editingCampaign.subject);
+      setHtmlBody(editingCampaign.htmlBody || DEFAULT_HTML_TEMPLATE);
+      setEditorResetSignal((n) => n + 1);
+      setTextBody(editingCampaign.textBody || "");
+      setShowTextBody(Boolean(editingCampaign.textBody));
+      setCodeFormat(editingCampaign.codeFormat || fallbackCodeFormat);
+      const aud = editingCampaign.audience;
+      if (aud?.mode === "ALL") {
+        setAudienceMode("ALL");
+        setFilterQ("");
+        setFieldFilterDraft({});
+        setSelectedAttendeeIds([]);
+      } else if (aud?.mode === "FILTER") {
+        setAudienceMode("FILTER");
+        setFilterQ(aud.q ?? "");
+        const draft: Record<string, string> = {};
+        if (aud.fieldFilters) {
+          for (const [k, v] of Object.entries(aud.fieldFilters)) {
+            draft[k] = String(v);
+          }
+        }
+        setFieldFilterDraft(draft);
+        setSelectedAttendeeIds([]);
+      } else if (aud?.mode === "SELECTED") {
+        setAudienceMode("SELECTED");
+        setFilterQ("");
+        setFieldFilterDraft({});
+        setSelectedAttendeeIds(aud.attendeeIds ?? []);
+      } else {
+        setAudienceMode("KEEP");
+        setFilterQ("");
+        setFieldFilterDraft({});
+        setSelectedAttendeeIds([]);
+      }
+    } else {
+      setName("");
+      setSubject(eventName ? `Your ${eventName} Pass · {{order_id}}` : "Your Event Pass · {{order_id}}");
+      setHtmlBody(DEFAULT_HTML_TEMPLATE);
+      setEditorResetSignal((n) => n + 1);
+      setTextBody("");
+      setShowTextBody(false);
+      setAudienceMode("ALL");
+      setFilterQ("");
+      setFieldFilterDraft({});
+      setSelectedAttendeeIds([]);
+    }
     setFormError(null);
     setConfirmExclusion(null);
     void loadComposerMeta();
-  }, [eventId, eventName, loadComposerMeta]);
+  }, [eventId, eventName, editingCampaign, fallbackCodeFormat, loadComposerMeta]);
 
   useEffect(() => {
     if (!testEmail && defaultEmail) setTestEmail(defaultEmail);
@@ -198,6 +250,9 @@ export default function MailComposerPanel({
   }, [variables]);
 
   const buildAudienceSpec = (): { spec?: MailAudienceSpec; error?: string } => {
+    if (audienceMode === "KEEP") {
+      return {};
+    }
     if (audienceMode === "ALL") {
       return { spec: { mode: "ALL" } };
     }
@@ -355,7 +410,12 @@ export default function MailComposerPanel({
     }
   };
 
-  const submitCampaign = async (startImmediately: boolean, confirmExcludeInvalid = false) => {
+  const submitCampaign = async (
+    options: { startImmediately: boolean; saveAsDraft?: boolean },
+    confirmExcludeInvalid = false
+  ) => {
+    const { startImmediately } = options;
+    const saveAsDraft = options.saveAsDraft ?? !startImmediately;
     setFormError(null);
     if (!name.trim()) {
       setFormError("Campaign name is required.");
@@ -367,24 +427,53 @@ export default function MailComposerPanel({
       return;
     }
     const { spec, error: audErr } = buildAudienceSpec();
-    if (!spec) {
-      setFormError(audErr || "Invalid audience configuration.");
+    if (audErr) {
+      setFormError(audErr);
+      return;
+    }
+    if (!isEditing && !spec) {
+      setFormError("Invalid audience configuration.");
       return;
     }
 
-    const payload: CreateMailCampaignInput = {
-      name: name.trim(),
-      subject: subject.trim(),
-      htmlBody,
-      ...(textBody.trim() ? { textBody } : {}),
-      codeFormat,
-      audience: spec,
-      confirmExcludeInvalid,
-      saveAsDraft: !startImmediately,
-    };
-
     setCreating(true);
     try {
+      if (isEditing && editingCampaign) {
+        const updatePayload: UpdateMailCampaignInput = {
+          name: name.trim(),
+          subject: subject.trim(),
+          htmlBody,
+          ...(textBody.trim()
+            ? { textBody }
+            : editingCampaign.textBody
+            ? { textBody: "" }
+            : {}),
+          codeFormat,
+          ...(spec ? { audience: spec } : {}),
+          saveAsDraft,
+          confirmExcludeInvalid,
+        };
+        const { campaign, message } = await api.updateMailCampaign(
+          eventId,
+          editingCampaign.id,
+          updatePayload
+        );
+        setConfirmExclusion(null);
+        toast(message || "Campaign updated", "success");
+        onCampaignUpdated?.(campaign, startImmediately);
+        return;
+      }
+
+      const payload: CreateMailCampaignInput = {
+        name: name.trim(),
+        subject: subject.trim(),
+        htmlBody,
+        ...(textBody.trim() ? { textBody } : {}),
+        codeFormat,
+        audience: spec!,
+        confirmExcludeInvalid,
+        saveAsDraft,
+      };
       const { campaign, message } = await api.createMailCampaign(eventId, payload);
       setConfirmExclusion(null);
       toast(message || "Campaign created", "success");
@@ -392,9 +481,14 @@ export default function MailComposerPanel({
     } catch (err: unknown) {
       if (err instanceof api.ApiError && err.code === "RECIPIENT_CONFIRMATION_REQUIRED") {
         const details = (err.details || {}) as MailAudienceSummary;
-        setConfirmExclusion({ summary: details, startImmediately });
+        setConfirmExclusion({ summary: details, startImmediately, saveAsDraft });
       } else {
-        const msg = err instanceof Error ? err.message : "Failed to create campaign";
+        const msg =
+          err instanceof Error
+            ? err.message
+            : isEditing
+            ? "Failed to update campaign"
+            : "Failed to create campaign";
         setFormError(msg);
         toast(msg, "error");
       }
@@ -416,18 +510,38 @@ export default function MailComposerPanel({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {formError && (
         <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3.5 text-sm text-rose-200">
           {formError}
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-3">
+      {isEditing && editingCampaign && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-400/25 bg-sky-500/10 px-4 py-3 text-xs text-sky-100">
+          <div>
+            Editing <strong className="text-white">{editingCampaign.name}</strong> ({editingCampaign.status})
+          </div>
+          {onCancelEdit && (
+            <button
+              type="button"
+              className="btn py-1 px-3 text-xs"
+              disabled={creating}
+              onClick={onCancelEdit}
+            >
+              Cancel Edit
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="grid gap-6 xl:grid-cols-3">
         {/* Left: Message & Template */}
-        <div className="card p-6 space-y-5 lg:col-span-2">
+        <div className="card p-6 space-y-6 xl:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
-            <h2 className="text-base font-semibold text-white">Compose Email</h2>
+            <h2 className="text-base font-semibold text-white">
+              {isEditing ? "Edit Campaign" : "Compose Email"}
+            </h2>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -572,7 +686,7 @@ export default function MailComposerPanel({
         </div>
 
         {/* Right: Audience + Actions */}
-        <div className="space-y-5">
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-1">
           <div className="card p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-white">Audience</h3>
@@ -591,12 +705,15 @@ export default function MailComposerPanel({
             <div className="space-y-2">
               {(
                 [
+                  ...(isEditing && !editingCampaign?.audience
+                    ? [{ id: "KEEP", label: "Keep Current Audience" }]
+                    : []),
                   { id: "ALL", label: "All Active Attendees" },
                   { id: "FILTER", label: "Filtered Audience" },
                   ...(canViewAttendees
                     ? [{ id: "SELECTED", label: "Select Attendees" }]
                     : []),
-                ] as { id: "ALL" | "FILTER" | "SELECTED"; label: string }[]
+                ] as { id: "KEEP" | "ALL" | "FILTER" | "SELECTED"; label: string }[]
               ).map((opt) => {
                 const active = audienceMode === opt.id;
                 return (
@@ -832,30 +949,70 @@ export default function MailComposerPanel({
               </button>
             </div>
 
-            <button
-              type="button"
-              className="btn w-full justify-center text-xs"
-              disabled={creating || blocked}
-              onClick={() => void submitCampaign(false)}
-            >
-              Save as Draft
-            </button>
+            {isEditing ? (
+              <>
+                <button
+                  type="button"
+                  className="btn w-full justify-center text-xs"
+                  disabled={creating || blocked}
+                  onClick={() => void submitCampaign({ startImmediately: false, saveAsDraft: true })}
+                >
+                  Save as Draft
+                </button>
 
-            <button
-              type="button"
-              className="btn btn-primary w-full justify-center"
-              disabled={creating || blocked || Boolean(readiness && !readiness.smtpConfigured)}
-              onClick={() => void submitCampaign(true)}
-            >
-              {creating ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Creating...
-                </>
-              ) : (
-                "Create & Start Sending"
-              )}
-            </button>
+                <button
+                  type="button"
+                  className="btn btn-primary w-full justify-center text-xs"
+                  disabled={creating || blocked}
+                  onClick={() => void submitCampaign({ startImmediately: false, saveAsDraft: false })}
+                >
+                  {creating ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    "Save Changes (Ready)"
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className="btn w-full justify-center text-xs border-[#9ef587]/35 bg-[#9ef587]/10 text-[#9ef587] hover:bg-[#9ef587]/20"
+                  disabled={creating || blocked || Boolean(readiness && !readiness.smtpConfigured)}
+                  onClick={() => void submitCampaign({ startImmediately: true, saveAsDraft: false })}
+                >
+                  Save &amp; Start Sending
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn w-full justify-center text-xs"
+                  disabled={creating || blocked}
+                  onClick={() => void submitCampaign({ startImmediately: false, saveAsDraft: true })}
+                >
+                  Save as Draft
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-primary w-full justify-center"
+                  disabled={creating || blocked || Boolean(readiness && !readiness.smtpConfigured)}
+                  onClick={() => void submitCampaign({ startImmediately: true, saveAsDraft: false })}
+                >
+                  {creating ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Creating...
+                    </>
+                  ) : (
+                    "Create & Start Sending"
+                  )}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1045,7 +1202,15 @@ export default function MailComposerPanel({
                 type="button"
                 className="btn btn-primary"
                 disabled={creating || confirmExclusion.summary.eligibleCount === 0}
-                onClick={() => void submitCampaign(confirmExclusion.startImmediately, true)}
+                onClick={() =>
+                  void submitCampaign(
+                    {
+                      startImmediately: confirmExclusion.startImmediately,
+                      saveAsDraft: confirmExclusion.saveAsDraft,
+                    },
+                    true
+                  )
+                }
               >
                 {creating ? (
                   <>

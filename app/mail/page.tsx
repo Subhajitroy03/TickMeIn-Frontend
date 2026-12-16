@@ -9,7 +9,6 @@ import MailCampaignsPanel from "@/components/mail/MailCampaignsPanel";
 import MailComposerPanel from "@/components/mail/MailComposerPanel";
 import { BrandLoader } from "@/components/ui";
 import * as api from "@/lib/api";
-import { fmtTime } from "@/lib/format";
 import { hasAnyPermission, hasPermission } from "@/lib/permissions";
 import type { MailCampaign, MailQuotaStatus, MailReadinessResponse } from "@/lib/types";
 
@@ -42,6 +41,7 @@ export default function MailPage() {
     campaign: MailCampaign;
     startImmediately: boolean;
   } | null>(null);
+  const [editingCampaign, setEditingCampaign] = useState<MailCampaign | null>(null);
 
   const loadReadiness = useCallback(async () => {
     if (!selectedEventId || !canMail) {
@@ -64,6 +64,7 @@ export default function MailPage() {
 
   useEffect(() => {
     setPendingStart(null);
+    setEditingCampaign(null);
     void loadReadiness();
   }, [loadReadiness]);
 
@@ -93,16 +94,9 @@ export default function MailPage() {
   const quotaPct = quota
     ? Math.min(100, Math.round((usedToday / dailyLimit) * 100))
     : 0;
-  const campaignToday = quota?.campaignAcceptedToday ?? quota?.acceptedToday ?? 0;
-  const testToday = quota?.testAcceptedToday ?? 0;
-  const heldToday = (quota?.reservedToday ?? 0) + (quota?.unknownToday ?? 0);
-  const pctFor = (n: number) => Math.min(100, (n / dailyLimit) * 100);
-  const campaignQuotaPct = pctFor(campaignToday);
-  const testQuotaPct = pctFor(testToday);
-  const heldQuotaPct = pctFor(heldToday);
 
   return (
-    <div className="space-y-5">
+    <div className="mail-page space-y-6 text-sm">
       <EventSelectorBar schemaVersion={null} />
 
       {!selectedEventId ? (
@@ -113,15 +107,15 @@ export default function MailPage() {
         ) : (
           <div className="card flex flex-wrap items-center justify-between gap-4 p-8">
             <div>
-              <h2 className="text-lg font-semibold text-white">No Event Selected</h2>
-              <p className="mt-1 text-xs text-zinc-400">
+              <h2 className="text-xl font-semibold text-white">No event selected</h2>
+              <p className="mt-1 text-sm text-zinc-400">
                 {events.length === 0
                   ? "Create an event first before sending attendee emails."
                   : "Select an event above to manage email campaigns."}
               </p>
             </div>
             {canAccessEventsSection && events.length === 0 && (
-              <Link href="/settings" className="btn btn-primary text-xs">
+              <Link href="/settings" className="btn btn-primary">
                 Go to Events
               </Link>
             )}
@@ -129,7 +123,7 @@ export default function MailPage() {
         )
       ) : (
         <>
-          {/* Compact Readiness & Daily Quota Strip */}
+          {/* Mail readiness */}
           {readinessLoading && !readiness ? (
             <div className="card p-5">
               <BrandLoader compact label="Checking mail readiness..." />
@@ -139,7 +133,7 @@ export default function MailPage() {
               <span>{readinessError}</span>
               <button
                 type="button"
-                className="btn py-1.5 px-3 text-xs"
+                className="btn py-1.5 px-3"
                 onClick={() => void loadReadiness()}
               >
                 Retry
@@ -147,147 +141,87 @@ export default function MailPage() {
             </div>
           ) : readiness ? (
             <div className="space-y-3" data-tour="mail-readiness">
-              <div className="grid gap-3.5 sm:grid-cols-3">
+              <div className="grid gap-4 lg:grid-cols-3">
                 {/* Daily Quota */}
-                <div className="card flex flex-col justify-between p-4 space-y-3">
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs text-zinc-400">
-                      <span>Daily Quota ({quota?.quotaDate})</span>
-                      <span
-                        className={`font-mono font-semibold tabular-nums ${
-                          (quota?.remainingToday ?? 0) === 0
-                            ? "text-rose-300"
-                            : (quota?.remainingToday ?? 0) <= 50
-                            ? "text-amber-300"
-                            : "text-[#9ef587]"
-                        }`}
-                      >
-                        {quota?.remainingToday ?? 0} left ({Math.max(0, 100 - quotaPct)}%)
-                      </span>
+                <div className="card space-y-4 p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-medium text-zinc-300">Daily email quota</p>
+                      <p className="mt-2 text-2xl font-bold text-white tabular-nums">
+                        {usedToday} <span className="text-zinc-500">/</span> {dailyLimit}
+                      </p>
                     </div>
-                    <div className="flex items-baseline justify-between">
-                      <span className="text-xl font-bold text-white tabular-nums">
-                        {usedToday} / {quota?.dailyLimit ?? 500}
-                      </span>
-                      {quota?.nextResetAt && (
-                        <span className="text-[11px] text-zinc-500">
-                          Resets {fmtTime(quota.nextResetAt)}
-                        </span>
-                      )}
-                    </div>
+                    <span className="rounded-full bg-emerald-400/10 px-3 py-1 text-sm font-medium text-emerald-200">
+                      {quota?.remainingToday ?? 0} remaining
+                    </span>
                   </div>
-
-                  <div className="space-y-1.5">
+                  <div
+                    className="h-2.5 w-full overflow-hidden rounded-full bg-white/[0.08]"
+                    role="progressbar"
+                    aria-label="Daily email quota used"
+                    aria-valuenow={usedToday}
+                    aria-valuemin={0}
+                    aria-valuemax={dailyLimit}
+                  >
                     <div
-                      className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/[0.06] ring-1 ring-inset ring-white/[0.05] p-[1px] gap-[1px]"
-                      role="progressbar"
-                      aria-valuenow={usedToday}
-                      aria-valuemin={0}
-                      aria-valuemax={quota?.dailyLimit ?? 500}
-                    >
-                      {campaignToday > 0 && (
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#4ade80] to-[#9ef587] transition-all duration-500 ease-out"
-                          style={{ width: `${campaignQuotaPct}%`, minWidth: "8px" }}
-                          title={`Campaigns: ${campaignToday}`}
-                        />
-                      )}
-                      {testToday > 0 && (
-                        <div
-                          className="h-full rounded-full bg-sky-400 transition-all duration-500 ease-out"
-                          style={{ width: `${testQuotaPct}%`, minWidth: "6px" }}
-                          title={`Tests: ${testToday}`}
-                        />
-                      )}
-                      {heldToday > 0 && (
-                        <div
-                          className="h-full rounded-full bg-amber-400 transition-all duration-500 ease-out"
-                          style={{ width: `${heldQuotaPct}%`, minWidth: "6px" }}
-                          title={`Reserved/Unknown: ${heldToday}`}
-                        />
-                      )}
-                    </div>
-                    {quota && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500 tabular-nums">
-                        <span>
-                          Campaigns {campaignToday} · Tests {testToday}
-                        </span>
-                        {heldToday > 0 && (
-                          <span className="text-amber-300/80">
-                            {quota.reservedToday > 0 ? `Reserved ${quota.reservedToday}` : ""}
-                            {quota.reservedToday > 0 && quota.unknownToday > 0 ? " · " : ""}
-                            {quota.unknownToday > 0 ? `Unknown ${quota.unknownToday}` : ""}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                      className="h-full rounded-full bg-gradient-to-r from-[#4ade80] to-[#9ef587] transition-all duration-500 ease-out"
+                      style={{ width: `${quotaPct}%` }}
+                    />
                   </div>
                 </div>
 
                 {/* Eligible Recipients */}
-                <div className="card flex flex-col justify-between p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="text-xs text-zinc-400">Eligible Recipients</div>
-                      <div className="mt-1.5 flex items-baseline gap-2">
-                        <span className="text-2xl font-bold text-white tabular-nums">
-                          {readiness.summary.eligibleCount}
-                        </span>
-                        {readiness.summary.excludedCount > 0 && (
-                          <span className="text-xs text-amber-300 tabular-nums">
-                            {readiness.summary.excludedCount} excluded
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    {canViewAttendees && (
-                      <Link href="/attendees" className="btn py-1.5 px-3 text-xs">
-                        Manage
-                      </Link>
+                <div className="card flex items-center justify-between gap-4 p-5">
+                  <div>
+                    <p className="text-sm font-medium text-zinc-300">Eligible recipients</p>
+                    <p className="mt-2 text-2xl font-bold text-white tabular-nums">
+                      {readiness.summary.eligibleCount}
+                    </p>
+                    {readiness.summary.excludedCount > 0 && (
+                      <p className="mt-1 text-sm text-amber-200">
+                        {readiness.summary.excludedCount} excluded
+                      </p>
                     )}
                   </div>
-                  <div className="text-[11px] text-zinc-500 tabular-nums">
-                    {readiness.summary.totalSelected} active attendees selected by default
-                  </div>
+                  {canViewAttendees && (
+                    <Link href="/attendees" className="btn">
+                      Manage
+                    </Link>
+                  )}
                 </div>
 
-                {/* SMTP Status */}
-                <div className="card flex flex-col justify-between p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="text-xs text-zinc-400">SMTP Status</div>
-                      <div className="mt-2 flex items-center gap-2 text-sm font-semibold">
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            readiness.smtpConfigured
-                              ? "bg-[#9ef587] shadow-[0_0_8px_rgba(158,245,135,0.6)]"
-                              : "bg-amber-400"
-                          }`}
-                        />
-                        <span className={readiness.smtpConfigured ? "text-white" : "text-amber-200"}>
-                          {readiness.smtpConfigured ? "Connected" : "Not Configured"}
-                        </span>
-                      </div>
+                {/* Mail Configuration */}
+                <div className="card flex items-center justify-between gap-4 p-5">
+                  <div>
+                    <p className="text-sm font-medium text-zinc-300">Email service</p>
+                    <div className="mt-2 flex items-center gap-2 text-base font-semibold">
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full ${
+                          readiness.smtpConfigured
+                            ? "bg-[#9ef587] shadow-[0_0_8px_rgba(158,245,135,0.6)]"
+                            : "bg-amber-400"
+                        }`}
+                      />
+                      <span className={readiness.smtpConfigured ? "text-emerald-200" : "text-amber-200"}>
+                        {readiness.smtpConfigured ? "Configured" : "Not configured"}
+                      </span>
                     </div>
-                    <button
-                      type="button"
-                      className="btn py-1.5 px-3 text-xs"
-                      disabled={readinessLoading}
-                      onClick={() => void loadReadiness()}
-                    >
-                      {readinessLoading ? "Checking..." : "Refresh"}
-                    </button>
                   </div>
-                  <div className="text-[11px] text-zinc-500 tabular-nums">
-                    Rate limit: {quota?.rateLimitPerMinute ?? 60} emails/minute
-                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={readinessLoading}
+                    onClick={() => void loadReadiness()}
+                  >
+                    {readinessLoading ? "Checking..." : "Refresh"}
+                  </button>
                 </div>
               </div>
 
               {!readiness.canSend && readiness.blockingMessage && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
                   <span>{readiness.blockingMessage}</span>
-                  <Link href="/attendees" className="btn py-1.5 px-3 text-xs">
+                  <Link href="/attendees" className="btn">
                     Manage Attendees
                   </Link>
                 </div>
@@ -308,7 +242,7 @@ export default function MailPage() {
                 role="tab"
                 aria-selected={activeTab === "campaigns"}
                 onClick={() => setActiveTab("campaigns")}
-                className={`btn py-2 px-4 text-xs font-semibold transition-all ${
+                className={`btn py-2 px-4 text-sm font-semibold transition-all ${
                   activeTab === "campaigns" ? "btn-primary" : "text-zinc-400 hover:text-white"
                 }`}
               >
@@ -319,24 +253,18 @@ export default function MailPage() {
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "compose"}
-                onClick={() => setActiveTab("compose")}
-                className={`btn py-2 px-4 text-xs font-semibold transition-all ${
+                onClick={() => {
+                  setEditingCampaign(null);
+                  setActiveTab("compose");
+                }}
+                className={`btn py-2 px-4 text-sm font-semibold transition-all ${
                   activeTab === "compose" ? "btn-primary" : "text-zinc-400 hover:text-white"
                 }`}
               >
-                Compose Campaign
+                {editingCampaign ? "Edit Campaign" : "Compose Campaign"}
               </button>
             </div>
 
-            {activeTab === "campaigns" && (
-              <button
-                type="button"
-                className="btn btn-primary py-2 px-4 text-xs"
-                onClick={() => setActiveTab("compose")}
-              >
-                + New Campaign
-              </button>
-            )}
           </div>
 
           {activeTab === "campaigns" ? (
@@ -344,7 +272,14 @@ export default function MailPage() {
               eventId={selectedEventId}
               pendingStartCampaign={pendingStart}
               onClearPendingStart={() => setPendingStart(null)}
-              onNewCampaignClick={() => setActiveTab("compose")}
+              onNewCampaignClick={() => {
+                setEditingCampaign(null);
+                setActiveTab("compose");
+              }}
+              onEditCampaign={(campaign) => {
+                setEditingCampaign(campaign);
+                setActiveTab("compose");
+              }}
               onQuotaChanged={handleQuotaUpdate}
               toast={toast}
             />
@@ -357,10 +292,22 @@ export default function MailPage() {
               fallbackCodeFormat={selectedEvent?.codeFormat ?? "BARCODE"}
               canViewAttendees={canViewAttendees}
               readiness={readiness}
+              editingCampaign={editingCampaign}
               onCampaignCreated={(campaign, startImmediately) => {
+                setEditingCampaign(null);
                 setPendingStart({ campaign, startImmediately });
                 setActiveTab("campaigns");
                 void loadReadiness();
+              }}
+              onCampaignUpdated={(campaign, startImmediately) => {
+                setEditingCampaign(null);
+                setPendingStart({ campaign, startImmediately });
+                setActiveTab("campaigns");
+                void loadReadiness();
+              }}
+              onCancelEdit={() => {
+                setEditingCampaign(null);
+                setActiveTab("campaigns");
               }}
               onQuotaChanged={handleQuotaUpdate}
               toast={toast}

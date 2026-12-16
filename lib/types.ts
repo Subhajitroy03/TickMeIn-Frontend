@@ -1068,6 +1068,8 @@ export interface MailQuotaStatus {
   usedToday: number;
   remainingToday: number;
   rateLimitPerMinute: number;
+  rateLimitUsedInWindow?: number;
+  rateLimitRemainingInWindow?: number;
   nextResetAt: string;
 }
 
@@ -1179,6 +1181,17 @@ export interface CreateMailCampaignInput {
   saveAsDraft?: boolean;
 }
 
+export interface UpdateMailCampaignInput {
+  name?: string;
+  subject?: string;
+  htmlBody?: string;
+  textBody?: string | null;
+  codeFormat?: CodeFormat;
+  audience?: MailAudienceSpec;
+  saveAsDraft?: boolean;
+  confirmExcludeInvalid?: boolean;
+}
+
 export interface MailCampaign {
   id: string;
   eventId: string;
@@ -1187,6 +1200,7 @@ export interface MailCampaign {
   htmlBody?: string;
   textBody?: string | null;
   codeFormat: CodeFormat;
+  audience?: MailAudienceSpec | null;
   status: MailCampaignStatus;
   totalSelected?: number;
   totalEligible?: number;
@@ -1198,12 +1212,149 @@ export interface MailCampaign {
   createdAt: string;
   updatedAt: string;
   startedAt?: string | null;
+  lastProcessedAt?: string | null;
   completedAt?: string | null;
   pausedAt?: string | null;
   cancelledAt?: string | null;
+  failedAt?: string | null;
   pauseReason?: string | null;
   stoppedReason?: string | null;
   quota?: MailQuotaStatus;
+}
+
+export interface MailCampaignProgressCounts {
+  totalRecipients: number;
+  pending: number;
+  processing: number;
+  acceptedBySmtp: number;
+  failed: number;
+  skipped: number;
+  unknown: number;
+}
+
+export interface MailCampaignProgressTimestamps {
+  createdAt?: string | null;
+  startedAt?: string | null;
+  pausedAt?: string | null;
+  lastProcessedAt?: string | null;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  failedAt?: string | null;
+}
+
+export interface MailOutboxHealth {
+  pending: number;
+  failed: number;
+  dispatched?: number;
+}
+
+export interface MailCampaignProgressResponse {
+  id?: string;
+  campaignId?: string;
+  eventId?: string;
+  name?: string;
+  status: MailCampaignStatus;
+  pauseReason?: string | null;
+  stoppedReason?: string | null;
+  counts: MailCampaignProgressCounts;
+  quota: MailQuotaStatus;
+  timestamps: MailCampaignProgressTimestamps;
+  outbox?: MailOutboxHealth;
+}
+
+export interface RetryMailCampaignInput {
+  includePermanent?: boolean;
+  recipientIds?: string[];
+  autoStart?: boolean;
+}
+
+export interface MailRecipientAttemptItem {
+  id?: string;
+  attemptNumber?: number;
+  status?: string;
+  outcome?: string;
+  failureType?: MailFailureType | string | null;
+  errorMessage?: string | null;
+  errorCode?: string | null;
+  smtpResponse?: string | null;
+  providerMessageId?: string | null;
+  attemptedAt?: string | null;
+  createdAt?: string | null;
+  completedAt?: string | null;
+}
+
+export interface MailQuotaReservationItem {
+  id: string;
+  quotaDate?: string | null;
+  status: string;
+  kind?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  releasedAt?: string | null;
+  consumedAt?: string | null;
+}
+
+export interface MailRecipientDetailResponse {
+  recipient: MailRecipientItem & {
+    resolutionNote?: string | null;
+    resolvedAt?: string | null;
+    resolvedBy?: string | null;
+    createdAt?: string | null;
+    updatedAt?: string | null;
+  };
+  attemptHistory?: MailRecipientAttemptItem[];
+  attempts?: MailRecipientAttemptItem[];
+  quotaReservations?: MailQuotaReservationItem[];
+  reservations?: MailQuotaReservationItem[];
+}
+
+export type ResolveUnknownRecipientInput =
+  | {
+      resolution: "MARK_SENT";
+      providerMessageId?: string;
+      note?: string;
+    }
+  | {
+      resolution: "MARK_FAILED";
+      releaseQuota: boolean;
+      note?: string;
+    }
+  | {
+      resolution: "MARK_SKIPPED";
+      releaseQuota: boolean;
+      note?: string;
+    }
+  | {
+      resolution: "REQUEUE";
+      confirmNotSent: true;
+      autoStart?: boolean;
+      note?: string;
+    };
+
+export interface ResolveUnknownRecipientResponse {
+  recipient: MailRecipientItem;
+  campaign?: MailCampaign;
+  quota?: MailQuotaStatus;
+}
+
+export interface OutboxDispatchInput {
+  includeFailed?: boolean;
+  limit?: number;
+}
+
+export interface OutboxDispatchResponse {
+  dispatched?: number;
+  processed?: number;
+  failed?: number;
+  pending?: number;
+  [key: string]: unknown;
+}
+
+export interface ReconcileMailCampaignResponse {
+  campaign?: MailCampaign;
+  recoveredCount?: number;
+  reconciled?: number;
+  [key: string]: unknown;
 }
 
 export interface ListMailCampaignsParams {
@@ -1268,6 +1419,7 @@ export interface ProcessMailBatchResponse {
   unknownInBatch: number;
   dailyLimit: number;
   acceptedToday: number;
+  usedToday?: number;
   remainingToday: number;
   totalAccepted: number;
   totalPending: number;

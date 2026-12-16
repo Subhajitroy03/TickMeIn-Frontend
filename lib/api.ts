@@ -72,13 +72,22 @@ import type {
   ListMailRecipientsParams,
   ListMailRecipientsResponse,
   MailCampaign,
+  MailCampaignProgressResponse,
   MailPreviewInput,
   MailPreviewResponse,
   MailReadinessResponse,
+  MailRecipientDetailResponse,
   MailTestSendInput,
   MailTestSendResponse,
   MailVariablesResponse,
+  OutboxDispatchInput,
+  OutboxDispatchResponse,
   ProcessMailBatchResponse,
+  ReconcileMailCampaignResponse,
+  ResolveUnknownRecipientInput,
+  ResolveUnknownRecipientResponse,
+  RetryMailCampaignInput,
+  UpdateMailCampaignInput,
 } from "./types";
 
 export class ApiError extends Error {
@@ -1706,6 +1715,22 @@ export async function createMailCampaign(
   return { campaign: res.data, message: res.message };
 }
 
+export async function updateMailCampaign(
+  eventId: string,
+  campaignId: string,
+  payload: UpdateMailCampaignInput
+): Promise<{ campaign: MailCampaign; message: string }> {
+  const res = await request<MailCampaign>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+      requiresAuth: true,
+    }
+  );
+  return { campaign: res.data, message: res.message };
+}
+
 export async function listMailCampaigns(
   eventId: string,
   params: ListMailCampaignsParams = {}
@@ -1736,6 +1761,52 @@ export async function getMailCampaign(
     }
   );
   return res.data;
+}
+
+export async function getMailCampaignProgress(
+  eventId: string,
+  campaignId: string
+): Promise<MailCampaignProgressResponse> {
+  const res = await request<MailCampaignProgressResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/progress`,
+    {
+      method: "GET",
+      requiresAuth: true,
+    }
+  );
+  return res.data;
+}
+
+export async function getMailCampaignRecipientDetail(
+  eventId: string,
+  campaignId: string,
+  recipientId: string
+): Promise<MailRecipientDetailResponse> {
+  const res = await request<MailRecipientDetailResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/recipients/${encodeURIComponent(recipientId)}`,
+    {
+      method: "GET",
+      requiresAuth: true,
+    }
+  );
+  return res.data;
+}
+
+export async function resolveMailCampaignRecipient(
+  eventId: string,
+  campaignId: string,
+  recipientId: string,
+  payload: ResolveUnknownRecipientInput
+): Promise<{ result: ResolveUnknownRecipientResponse; message: string }> {
+  const res = await request<ResolveUnknownRecipientResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/recipients/${encodeURIComponent(recipientId)}/resolve`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      requiresAuth: true,
+    }
+  );
+  return { result: res.data, message: res.message };
 }
 
 export async function listMailCampaignRecipients(
@@ -1818,16 +1889,47 @@ export async function resumeMailCampaign(
 
 export async function retryMailCampaign(
   eventId: string,
-  campaignId: string
+  campaignId: string,
+  payload: RetryMailCampaignInput = {}
 ): Promise<{ campaign: MailCampaign; message: string }> {
   const res = await request<MailCampaign>(
     `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/retry`,
     {
       method: "POST",
+      body: JSON.stringify(payload),
       requiresAuth: true,
     }
   );
   return { campaign: res.data, message: res.message };
+}
+
+export async function reconcileMailCampaign(
+  eventId: string,
+  campaignId: string
+): Promise<{ result: ReconcileMailCampaignResponse; message: string }> {
+  const res = await request<ReconcileMailCampaignResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/campaigns/${encodeURIComponent(campaignId)}/reconcile`,
+    {
+      method: "POST",
+      requiresAuth: true,
+    }
+  );
+  return { result: res.data, message: res.message };
+}
+
+export async function dispatchMailOutbox(
+  eventId: string,
+  payload: OutboxDispatchInput = {}
+): Promise<{ result: OutboxDispatchResponse; message: string }> {
+  const res = await request<OutboxDispatchResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/mail/outbox/dispatch`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      requiresAuth: true,
+    }
+  );
+  return { result: res.data, message: res.message };
 }
 
 export async function cancelMailCampaign(

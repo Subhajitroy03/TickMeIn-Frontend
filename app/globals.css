@@ -1,5 +1,21 @@
 @import "tailwindcss";
 
+.mail-page :is(
+  [class~="text-xs"],
+  [class~="text-[11px]"],
+  [class~="text-[10px]"]
+) {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.mail-page .label,
+.mail-page .th,
+.mail-page .tmi-compact .td {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
