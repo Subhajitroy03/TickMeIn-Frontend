@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Clock,
   Copy,
-  Fingerprint,
   Loader2,
   MonitorSmartphone,
   QrCode,
@@ -273,28 +272,6 @@ export default function ScanAttemptModal({
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-
-        {/* Trace & Audit IDs */}
-        <div className="rounded-xl border border-white/[0.07] bg-black/25 p-3.5 space-y-2.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            <Fingerprint className="h-3.5 w-3.5 text-zinc-500" />
-            Trace & Audit IDs
-          </div>
-
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3 py-2">
-            <div className="min-w-0">
-              <div className="text-[11px] text-zinc-400">Linked Entry ID</div>
-              {data.entryId ? (
-                <div className="mt-0.5 truncate font-mono text-xs text-zinc-200" title={data.entryId}>
-                  {data.entryId}
-                </div>
-              ) : (
-                <div className="mt-0.5 text-xs italic text-zinc-500">None</div>
-              )}
-            </div>
-            {data.entryId && <CopyButton value={data.entryId} label="Linked Entry ID" />}
           </div>
         </div>
 
