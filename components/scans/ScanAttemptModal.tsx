@@ -259,26 +259,17 @@ export default function ScanAttemptModal({
               Counter & Operator
             </div>
 
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <div className="text-[11px] text-zinc-400">Counter ID</div>
-                  <div className="mt-0.5 text-sm font-semibold text-zinc-100">
-                    {data.counterId || "—"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-zinc-400">Operator</div>
-                  <div className="mt-0.5 truncate text-sm font-medium text-zinc-100">
-                    {data.operator || "—"}
-                  </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <div className="text-[11px] text-zinc-400">Counter ID</div>
+                <div className="mt-0.5 text-sm font-semibold text-zinc-100">
+                  {data.counterId || "—"}
                 </div>
               </div>
-
-              <div className="border-t border-white/[0.06] pt-2.5">
-                <div className="text-[11px] text-zinc-400">Device ID</div>
-                <div className="mt-0.5 font-mono text-xs text-zinc-300">
-                  {data.deviceId || "—"}
+              <div>
+                <div className="text-[11px] text-zinc-400">Operator</div>
+                <div className="mt-0.5 truncate text-sm font-medium text-zinc-100">
+                  {data.operator || "—"}
                 </div>
               </div>
             </div>
@@ -292,30 +283,18 @@ export default function ScanAttemptModal({
             Trace & Audit IDs
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3 py-2">
-              <div className="min-w-0">
-                <div className="text-[11px] text-zinc-400">Linked Entry ID</div>
-                {data.entryId ? (
-                  <div className="mt-0.5 truncate font-mono text-xs text-zinc-200" title={data.entryId}>
-                    {data.entryId}
-                  </div>
-                ) : (
-                  <div className="mt-0.5 text-xs italic text-zinc-500">None</div>
-                )}
-              </div>
-              {data.entryId && <CopyButton value={data.entryId} label="Linked Entry ID" />}
-            </div>
-
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3 py-2">
-              <div className="min-w-0">
-                <div className="text-[11px] text-zinc-400">Attempt UUID</div>
-                <div className="mt-0.5 truncate font-mono text-xs text-zinc-300" title={data.attemptId}>
-                  {data.attemptId}
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3 py-2">
+            <div className="min-w-0">
+              <div className="text-[11px] text-zinc-400">Linked Entry ID</div>
+              {data.entryId ? (
+                <div className="mt-0.5 truncate font-mono text-xs text-zinc-200" title={data.entryId}>
+                  {data.entryId}
                 </div>
-              </div>
-              <CopyButton value={data.attemptId} label="Attempt UUID" />
+              ) : (
+                <div className="mt-0.5 text-xs italic text-zinc-500">None</div>
+              )}
             </div>
+            {data.entryId && <CopyButton value={data.entryId} label="Linked Entry ID" />}
           </div>
         </div>
 
