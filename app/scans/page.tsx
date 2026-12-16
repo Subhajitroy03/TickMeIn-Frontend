@@ -1,26 +1,21 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   AlertCircle,
-  AlertTriangle,
-  Calendar,
   CheckCircle2,
-  Clock,
   Download,
   FileSpreadsheet,
-  Filter,
   Loader2,
-  MonitorSmartphone,
   RefreshCw,
   ScanBarcode,
   Search,
-  User,
   XCircle,
 } from "lucide-react";
 import AccessDenied from "@/components/AccessDenied";
 import { useApp } from "@/components/AppProvider";
-import { Badge, Detail, Modal, Table } from "@/components/ui";
+import { Badge, Table } from "@/components/ui";
+import ScanAttemptModal from "@/components/scans/ScanAttemptModal";
 import { fmtTime } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
 import type { ScanAttemptItem } from "@/lib/types";
@@ -667,132 +662,25 @@ export default function ScansPage() {
       </div>
 
       {/* Details Modal for Scan Attempt (Accepted or Rejected) */}
-      {selectedAttempt && (
-        <Modal
-          title={`Scan Attempt · ${selectedAttempt.submittedOrderId}`}
-          onClose={() => setSelectedAttempt(null)}
-          wide
-        >
-          <div className="space-y-4">
-            <Detail
-              rows={[
-                [
-                  "Scan Outcome",
-                  selectedAttempt.result === "ACCEPTED" ? (
-                    <span
-                      key="res"
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-[#9ef587] ring-1 ring-inset ring-emerald-400/25"
-                    >
-                      <CheckCircle2 className="h-3 w-3" />
-                      ACCEPTED
-                    </span>
-                  ) : (
-                    <span
-                      key="res"
-                      className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-0.5 text-xs font-semibold text-rose-300 ring-1 ring-inset ring-rose-400/25"
-                    >
-                      <XCircle className="h-3 w-3" />
-                      REJECTED
-                    </span>
-                  ),
-                ],
-                ["Attempted At", fmtTime(selectedAttempt.attemptedAt)],
-                ["Submitted Order ID", <code key="so" className="font-mono text-xs font-semibold">{selectedAttempt.submittedOrderId}</code>],
-                ...(selectedAttempt.submittedScanId || selectedAttempt.scanId
-                  ? [
-                      [
-                        "Submitted Scan ID",
-                        <code key="ss" className="font-mono text-xs font-semibold text-[#9ef587]">
-                          {selectedAttempt.submittedScanId || selectedAttempt.scanId}
-                        </code>,
-                      ] as [string, ReactNode],
-                    ]
-                  : []),
-                [
-                  "Status Code",
-                  <span key="sc" className="font-mono text-xs font-bold text-zinc-100">
-                    {selectedAttempt.status === "NOT_PERMITTED" ? "NOT_PERMITTED (Not Permitted)" : selectedAttempt.status}
-                  </span>,
-                ],
-                ["Rejection Reason", selectedAttempt.rejectionReason || <span className="text-zinc-400">None (Accepted)</span>],
-                ["Attendee Name", selectedAttempt.attendeeName || <span className="text-zinc-400 italic">Not found / Null</span>],
-                [
-                  "Event",
-                  selectedAttempt.eventName ||
-                    (selectedAttempt.eventId
-                      ? eventNameById.get(selectedAttempt.eventId)
-                      : undefined) ||
-                    "—",
-                ],
-                ["Event Status At Attempt", selectedAttempt.eventStatusAtAttempt || "—"],
-                ["Counter ID", selectedAttempt.counterId],
-                ["Device ID", <span key="dev" className="font-mono text-xs text-zinc-300">{selectedAttempt.deviceId}</span>],
-                ["Operator", selectedAttempt.operator],
-                [
-                  "Linked Entry ID",
-                  selectedAttempt.entryId ? (
-                    <span key="eid" className="font-mono text-xs text-zinc-300 break-all">
-                      {selectedAttempt.entryId}
-                    </span>
-                  ) : (
-                    "None"
-                  ),
-                ],
-                [
-                  "Attempt UUID",
-                  <span key="aid" className="font-mono text-xs text-zinc-400 break-all">
-                    {selectedAttempt.attemptId}
-                  </span>,
-                ],
-              ]}
-            />
-
-            {canUpdate && (
-              <div className="flex justify-end border-t border-white/[0.08] pt-3 gap-2">
-                {selectedAttempt.result === "ACCEPTED" ? (
-                  <button
-                    type="button"
-                    className="btn text-xs border-rose-500/25 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
-                    disabled={updatingAttemptId === (selectedAttempt.attemptId || (selectedAttempt as any).id)}
-                    onClick={() => handleAttemptStatusChange(selectedAttempt, "REJECTED")}
-                  >
-                    {updatingAttemptId === (selectedAttempt.attemptId || (selectedAttempt as any).id) ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Updating...
-                      </>
-                    ) : (
-                      <>
-                        <XCircle className="h-3.5 w-3.5 text-rose-400" />
-                        Reject Scan (Not Permitted)
-                      </>
-                    )}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-primary text-xs"
-                    disabled={updatingAttemptId === (selectedAttempt.attemptId || (selectedAttempt as any).id)}
-                    onClick={() => handleAttemptStatusChange(selectedAttempt, "ACCEPTED")}
-                  >
-                    {updatingAttemptId === (selectedAttempt.attemptId || (selectedAttempt as any).id) ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Restoring...
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Restore to ACCEPTED
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </Modal>
-      )}
+      <ScanAttemptModal
+        attempt={selectedAttempt}
+        eventName={
+          selectedAttempt
+            ? selectedAttempt.eventName ||
+              (selectedAttempt.eventId
+                ? eventNameById.get(selectedAttempt.eventId)
+                : undefined)
+            : undefined
+        }
+        canUpdate={canUpdate}
+        isUpdating={Boolean(
+          selectedAttempt &&
+            updatingAttemptId ===
+              (selectedAttempt.attemptId || (selectedAttempt as any).id)
+        )}
+        onClose={() => setSelectedAttempt(null)}
+        onStatusChange={handleAttemptStatusChange}
+      />
     </div>
   );
 }

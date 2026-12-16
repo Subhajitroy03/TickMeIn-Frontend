@@ -947,14 +947,99 @@ export function Pagination({ total, page, size, onPage, onSize }: { total: numbe
   );
 }
 
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  useEffect(() => { const h = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, [onClose]);
+export function Modal({
+  title,
+  onClose,
+  children,
+  wide,
+  open,
+  subtitle,
+  headerExtra,
+  ariaLabel,
+  className = "",
+}: {
+  title: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+  wide?: boolean;
+  open?: boolean;
+  subtitle?: ReactNode;
+  headerExtra?: ReactNode;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  const isOpen = open ?? true;
+  const [rendered, setRendered] = useState(isOpen);
+
+  useEffect(() => {
+    if (isOpen) {
+      setRendered(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setRendered(false), 170);
+    return () => window.clearTimeout(timer);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
+
+  if (!rendered) return null;
+
+  const dialogLabel = ariaLabel ?? (typeof title === "string" ? title : "Dialog");
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl border border-white/12 bg-gradient-to-br from-[#121e16] via-[#0c140f] to-[#080d0a] shadow-[0_25px_65px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.08)] ${wide ? "max-w-2xl" : "max-w-lg"}`}>
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
-          <h2 className="text-base font-semibold text-white">{title}</h2>
-          <button className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-white" onClick={onClose} aria-label="Close"><X className="h-4 w-4" /></button>
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md ${
+        isOpen
+          ? "animate-tmi-modal-backdrop-in"
+          : "animate-tmi-modal-backdrop-out pointer-events-none"
+      }`}
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={dialogLabel}
+        onClick={(e) => e.stopPropagation()}
+        className={`relative max-h-[90vh] w-full overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.11] bg-gradient-to-br from-[#132018] via-[#0c1510] to-[#080d0a] shadow-[0_28px_72px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.09)] ${
+          wide ? "max-w-2xl" : "max-w-lg"
+        } ${
+          isOpen
+            ? "animate-tmi-modal-panel-in"
+            : "animate-tmi-modal-panel-out pointer-events-none"
+        } ${className}`}
+      >
+        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-white/[0.08] bg-[#0e1912]/90 px-6 py-4 backdrop-blur-md">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-base font-semibold tracking-tight text-white">{title}</h2>
+              {headerExtra}
+            </div>
+            {subtitle && <div className="mt-1 text-xs text-zinc-400">{subtitle}</div>}
+          </div>
+          <button
+            type="button"
+            className="shrink-0 rounded-xl border border-transparent p-1.5 text-zinc-400 transition-all duration-150 hover:border-white/10 hover:bg-white/[0.08] hover:text-white active:scale-95"
+            onClick={onClose}
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
         <div className="p-6">{children}</div>
       </div>

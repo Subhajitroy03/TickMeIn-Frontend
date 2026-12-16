@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   Eye,
@@ -68,10 +68,48 @@ export default function CountersPage() {
 
   // Search & Filter State
   const [search, setSearch] = useState("");
+  const [eventFilter, setEventFilter] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [enabledFilter, setEnabledFilter] = useState<string>("");
   const [page, setPage] = useState(1);
   const pageSize = 25;
+
+  const getCounterEventKey = (item: {
+    eventId?: string | null;
+    event?: { id: string } | null;
+  }): string => item.event?.id || item.eventId || "";
+
+  const eventOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const ev of events) {
+      seen.set(
+        ev.id,
+        `${ev.eventName}${ev.status === "ACTIVE" ? " (Active)" : ""}`
+      );
+    }
+    let hasUnassigned = false;
+    for (const c of counters) {
+      const key = getCounterEventKey(c);
+      if (!key) {
+        hasUnassigned = true;
+      } else if (!seen.has(key)) {
+        seen.set(key, resolveEventLabel(c));
+      }
+    }
+    const list = Array.from(seen.entries()).map(([id, label]) => ({ id, label }));
+    if (hasUnassigned) {
+      list.push({ id: "__unassigned__", label: "Unassigned" });
+    }
+    return list;
+  }, [events, counters]);
+
+  const filteredCounters = useMemo(() => {
+    if (!eventFilter) return counters;
+    if (eventFilter === "__unassigned__") {
+      return counters.filter((c) => !getCounterEventKey(c));
+    }
+    return counters.filter((c) => getCounterEventKey(c) === eventFilter);
+  }, [counters, eventFilter]);
 
   // Selected counter for Details & Activity Modal
   const [selectedCounter, setSelectedCounter] = useState<ApiCounter | null>(null);
@@ -115,8 +153,8 @@ export default function CountersPage() {
   const loadCounters = (targetPage = page) => {
     if (!canView) return;
     fetchCounters({
-      page: targetPage,
-      pageSize,
+      page: eventFilter ? 1 : targetPage,
+      pageSize: eventFilter ? 100 : pageSize,
       q: search.trim() || undefined,
       liveStatus: statusFilter || undefined,
       isEnabled: enabledFilter || undefined,
@@ -127,7 +165,7 @@ export default function CountersPage() {
 
   useEffect(() => {
     loadCounters(page);
-  }, [page, statusFilter, enabledFilter, canView]);
+  }, [page, eventFilter, statusFilter, enabledFilter, canView]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,7 +203,12 @@ export default function CountersPage() {
 
   // Open Create Modal
   const openAdd = () => {
-    const defaultEventId = selectedEventId || activeEvent?.id || events[0]?.id || "";
+    const defaultEventId =
+      (eventFilter && eventFilter !== "__unassigned__" ? eventFilter : undefined) ||
+      selectedEventId ||
+      activeEvent?.id ||
+      events[0]?.id ||
+      "";
     setCreateForm({
       counterId: "",
       deviceId: "",
@@ -319,7 +362,18 @@ export default function CountersPage() {
   };
 
   const totalPages = counterPagination?.totalPages || 1;
-  const totalItems = counterPagination?.total || counters.length;
+  const totalItems = eventFilter
+    ? filteredCounters.length
+    : counterPagination?.total || counters.length;
+  const activeCount = eventFilter
+    ? filteredCounters.filter((c) => c.liveStatus === "ACTIVE").length
+    : counterSummary?.active ?? counters.filter((c) => c.liveStatus === "ACTIVE").length;
+  const enabledCount = eventFilter
+    ? filteredCounters.filter((c) => c.isEnabled).length
+    : counterSummary?.enabled ?? counters.filter((c) => c.isEnabled).length;
+  const disabledCount = eventFilter
+    ? filteredCounters.filter((c) => !c.isEnabled).length
+    : counterSummary?.disabled ?? counters.filter((c) => !c.isEnabled).length;
 
   if (countersForbidden) {
     return (
@@ -343,21 +397,21 @@ export default function CountersPage() {
           <div className="card p-5 border-emerald-400/20 transition-colors hover:border-emerald-400/35">
             <div className="text-xs font-semibold uppercase tracking-wider text-[#9ef587]">Live Active</div>
             <div className="mt-2 text-3xl font-bold text-[#9ef587] tabular-nums">
-              {counterSummary?.active ?? counters.filter((c) => c.liveStatus === "ACTIVE").length}
+              {activeCount}
             </div>
           </div>
 
           <div className="card p-5 transition-colors hover:border-white/15">
             <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Enabled</div>
             <div className="mt-2 text-3xl font-bold text-white tabular-nums">
-              {counterSummary?.enabled ?? counters.filter((c) => c.isEnabled).length}
+              {enabledCount}
             </div>
           </div>
 
           <div className="card p-5 border-amber-400/20 transition-colors hover:border-amber-400/35">
             <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">Disabled</div>
             <div className="mt-2 text-3xl font-bold text-amber-300 tabular-nums">
-              {counterSummary?.disabled ?? counters.filter((c) => !c.isEnabled).length}
+              {disabledCount}
             </div>
           </div>
         </div>
@@ -366,9 +420,9 @@ export default function CountersPage() {
       {/* Toolbar / Actions & Filters */}
       {(canView || canCreate) && (
         <div className="card p-4" data-tour="counters-toolbar">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
             {canView ? (
-              <form onSubmit={handleSearchSubmit} className="flex flex-1 items-center gap-2">
+              <form onSubmit={handleSearchSubmit} className="flex min-w-[240px] flex-1 items-center gap-2">
                 <div className="relative flex-1 max-w-md">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
                   <input
@@ -392,6 +446,23 @@ export default function CountersPage() {
             <div className="flex flex-wrap items-center gap-2">
               {canView && (
                 <>
+                  <select
+                    className="input !w-auto max-w-[200px]"
+                    value={eventFilter}
+                    onChange={(e) => {
+                      setEventFilter(e.target.value);
+                      setPage(1);
+                    }}
+                    aria-label="Filter by Event"
+                  >
+                    <option value="">All Events</option>
+                    {eventOptions.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.label}
+                      </option>
+                    ))}
+                  </select>
+
                   <select
                     className="input !w-auto"
                     value={statusFilter}
@@ -462,7 +533,7 @@ export default function CountersPage() {
           <div className="card overflow-hidden">
             <Table
               loading={countersLoading}
-              rows={counters}
+              rows={filteredCounters}
               rowKey={(c) => c.id}
               showSearch={false}
               showCount={false}
@@ -579,7 +650,7 @@ export default function CountersPage() {
             />
 
             {/* Pagination */}
-            {totalPages > 1 && (
+            {!eventFilter && totalPages > 1 && (
               <div className="flex items-center justify-between border-t border-white/[0.07] px-4 py-3 text-sm text-zinc-400">
                 <div>
                   Showing page <span className="font-medium text-zinc-100">{page}</span> of{" "}
