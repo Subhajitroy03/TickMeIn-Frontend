@@ -269,8 +269,13 @@ export default function MailPage() {
 
           {activeTab === "campaigns" ? (
             <MailCampaignsPanel
+              key={selectedEventId}
               eventId={selectedEventId}
-              pendingStartCampaign={pendingStart}
+              pendingStartCampaign={
+                pendingStart?.campaign.eventId === selectedEventId
+                  ? pendingStart
+                  : null
+              }
               onClearPendingStart={() => setPendingStart(null)}
               onNewCampaignClick={() => {
                 setEditingCampaign(null);
@@ -285,6 +290,11 @@ export default function MailPage() {
             />
           ) : (
             <MailComposerPanel
+              key={`${selectedEventId}:${
+                editingCampaign?.eventId === selectedEventId
+                  ? editingCampaign.id
+                  : "new"
+              }`}
               eventId={selectedEventId}
               eventName={selectedEvent?.eventName}
               eventDate={selectedEvent?.eventDate}
@@ -292,7 +302,11 @@ export default function MailPage() {
               fallbackCodeFormat={selectedEvent?.codeFormat ?? "BARCODE"}
               canViewAttendees={canViewAttendees}
               readiness={readiness}
-              editingCampaign={editingCampaign}
+              editingCampaign={
+                editingCampaign?.eventId === selectedEventId
+                  ? editingCampaign
+                  : null
+              }
               onCampaignCreated={(campaign, startImmediately) => {
                 setEditingCampaign(null);
                 setPendingStart({ campaign, startImmediately });

@@ -121,7 +121,6 @@ export default function CountersPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState<CreateCounterInput>({
     counterId: "",
-    deviceId: "",
     loginId: "",
     password: "",
     assignedOperator: "",
@@ -211,7 +210,6 @@ export default function CountersPage() {
       "";
     setCreateForm({
       counterId: "",
-      deviceId: "",
       loginId: "",
       password: "",
       assignedOperator: "",
@@ -230,13 +228,12 @@ export default function CountersPage() {
     setCreateError(null);
 
     const cid = createForm.counterId.trim();
-    const did = createForm.deviceId.trim();
     const lid = createForm.loginId.trim();
     const pwd = createForm.password;
     const op = createForm.assignedOperator.trim();
     const eid = createForm.eventId.trim();
 
-    if (!cid || !did || !lid || !pwd || !op || !eid) {
+    if (!cid || !lid || !pwd || !op || !eid) {
       setCreateError("All fields including Event assignment are required.");
       return;
     }
@@ -249,7 +246,6 @@ export default function CountersPage() {
     try {
       await createCounter({
         counterId: cid,
-        deviceId: did,
         loginId: lid,
         password: pwd,
         assignedOperator: op,
@@ -271,7 +267,6 @@ export default function CountersPage() {
     setEditingCounter(counter);
     setEditForm({
       counterId: counter.counterId,
-      deviceId: counter.deviceId,
       loginId: counter.loginId,
       assignedOperator: counter.assignedOperator,
       eventId: counter.eventId || "",
@@ -288,7 +283,6 @@ export default function CountersPage() {
 
     const payload: UpdateCounterInput = {
       counterId: editForm.counterId,
-      deviceId: editForm.deviceId,
       loginId: editForm.loginId,
       assignedOperator: editForm.assignedOperator,
       allowMultipleSessions: editForm.allowMultipleSessions,
@@ -428,7 +422,7 @@ export default function CountersPage() {
                   <input
                     type="text"
                     className="input pl-9"
-                    placeholder="Search counter ID, device, login, or operator..."
+                    placeholder="Search counter ID, login, or operator..."
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
@@ -542,10 +536,7 @@ export default function CountersPage() {
                 {
                   header: "Counter ID",
                   cell: (c) => (
-                    <div>
-                      <span className="font-semibold text-zinc-100">{c.counterId}</span>
-                      <div className="text-xs text-zinc-400 font-mono">{c.deviceId}</div>
-                    </div>
+                    <span className="font-semibold text-zinc-100">{c.counterId}</span>
                   ),
                 },
                 {
@@ -698,7 +689,7 @@ export default function CountersPage() {
             )}
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div>
+              <div className="sm:col-span-2">
                 <label className="label" htmlFor="c-id">
                   Counter Identifier *
                 </label>
@@ -709,21 +700,6 @@ export default function CountersPage() {
                   maxLength={50}
                   value={createForm.counterId}
                   onChange={(e) => setCreateForm({ ...createForm, counterId: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="label" htmlFor="c-dev">
-                  Physical Device ID *
-                </label>
-                <input
-                  id="c-dev"
-                  className="input"
-                  placeholder="e.g. DEVICE_01"
-                  maxLength={100}
-                  value={createForm.deviceId}
-                  onChange={(e) => setCreateForm({ ...createForm, deviceId: e.target.value })}
                   required
                 />
               </div>
@@ -891,7 +867,7 @@ export default function CountersPage() {
             )}
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div>
+              <div className="sm:col-span-2">
                 <label className="label" htmlFor="edit-cid">
                   Counter Identifier
                 </label>
@@ -901,20 +877,6 @@ export default function CountersPage() {
                   value={editForm.counterId ?? ""}
                   onChange={(e) => setEditForm({ ...editForm, counterId: e.target.value })}
                   maxLength={50}
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="label" htmlFor="edit-dev">
-                  Device Identifier
-                </label>
-                <input
-                  id="edit-dev"
-                  className="input"
-                  value={editForm.deviceId ?? ""}
-                  onChange={(e) => setEditForm({ ...editForm, deviceId: e.target.value })}
-                  maxLength={100}
                   required
                 />
               </div>
@@ -1114,7 +1076,7 @@ export default function CountersPage() {
       {selectedCounter && (
         <Modal
           wide
-          title={`${selectedCounter.counterId} · Device: ${selectedCounter.deviceId}`}
+          title={`Counter · ${selectedCounter.counterId}`}
           onClose={() => setSelectedCounter(null)}
         >
           <div className="space-y-5">
@@ -1179,7 +1141,6 @@ export default function CountersPage() {
               <Detail
                 rows={[
                   ["Counter ID", selectedCounter.counterId],
-                  ["Device ID", selectedCounter.deviceId],
                   ["Login ID", <span key="l" className="font-mono">{selectedCounter.loginId}</span>],
                   ["Operator", selectedCounter.assignedOperator],
                   [
@@ -1212,7 +1173,6 @@ export default function CountersPage() {
                   }
                   empty="No sessions recorded for this counter."
                   cols={[
-                    { header: "Device", cell: (s) => s.deviceId },
                     { header: "Operator", cell: (s) => s.operator },
                     {
                       header: "Session Event",

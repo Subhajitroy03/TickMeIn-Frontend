@@ -137,7 +137,6 @@ export interface CounterEventSummary {
 export interface ApiCounter {
   id: string; // UUID
   counterId: string;
-  deviceId: string;
   loginId: string;
   assignedOperator: string;
   eventId?: string | null;
@@ -181,13 +180,12 @@ export interface ListCountersParams {
   q?: string;
   isEnabled?: string;
   liveStatus?: string;
-  sortBy?: "counterId" | "deviceId" | "assignedOperator" | "createdAt";
+  sortBy?: "counterId" | "assignedOperator" | "createdAt";
   sortOrder?: "asc" | "desc";
 }
 
 export interface CreateCounterInput {
   counterId: string;
-  deviceId: string;
   loginId: string;
   password: string;
   assignedOperator: string;
@@ -198,7 +196,6 @@ export interface CreateCounterInput {
 
 export interface UpdateCounterInput {
   counterId?: string;
-  deviceId?: string;
   loginId?: string;
   assignedOperator?: string;
   eventId?: string;
@@ -208,7 +205,6 @@ export interface UpdateCounterInput {
 export interface CounterSessionItem {
   id: string;
   status: string;
-  deviceId: string;
   operator: string;
   eventId?: string | null;
   eventName?: string | null;
@@ -229,7 +225,6 @@ export interface CounterEntryItem {
   scanId?: string | null;
   attendeeName?: string;
   counterId: string;
-  deviceId: string;
   operator: string;
   scannedAt: string;
 }
@@ -247,7 +242,6 @@ export interface CounterAttemptItem {
   eventName?: string | null;
   eventStatusAtAttempt?: string;
   counterId: string;
-  deviceId: string;
   operator: string;
   entryId?: string;
   attemptedAt: string;
@@ -303,7 +297,6 @@ export interface AttendeeRecentEntry {
   scanId?: string | null;
   attendeeName: string;
   counterId: string;
-  deviceId: string;
   operator: string;
   scannedAt: string;
 }
@@ -326,7 +319,6 @@ export interface AttendeeActivityRejectedAttempt {
   eventName?: string | null;
   eventStatusAtAttempt?: string | null;
   counterId: string;
-  deviceId: string;
   operator: string;
   entryId?: string | null;
   attemptedAt: string;
@@ -745,7 +737,6 @@ export interface CheckInEntryItem {
   eventId?: string | null;
   eventName?: string | null;
   counterId: string;
-  deviceId: string;
   operator: string;
   scannedAt: string;
 }
@@ -793,7 +784,6 @@ export interface ScanAttemptItem {
   eventId?: string | null;
   eventName?: string | null;
   counterId: string;
-  deviceId: string;
   operator: string;
   attendeeName?: string | null;
   entryId?: string | null;
@@ -844,7 +834,6 @@ export interface ReportSummaryEvent {
 export interface ReportSummaryCountersWise {
   id: string;
   counterId: string;
-  deviceId: string;
   operator: string;
   isEnabled: boolean;
   liveStatus: "ACTIVE" | "INACTIVE" | string;
@@ -892,7 +881,6 @@ export interface ReportRecentActivityItem {
   orderId: string;
   attendeeName: string;
   counterId: string;
-  deviceId: string;
   operator: string;
   scannedAt: string;
 }
@@ -906,7 +894,6 @@ export interface ReportRecentInvalidAttemptItem {
   status: string;
   rejectionReason?: string | null;
   counterId: string;
-  deviceId: string;
   operator: string;
   attemptedAt: string;
 }
@@ -949,7 +936,6 @@ export interface ListConsolidatedResponse {
 export interface CounterReportItem {
   id: string;
   counterId: string;
-  deviceId: string;
   operator: string;
   isEnabled: boolean;
   liveStatus: "ACTIVE" | "INACTIVE" | string;
@@ -991,14 +977,12 @@ export interface RecentActivityReportItem {
   eventId?: string | null;
   eventName?: string | null;
   counterIdentifierSnapshot?: string | null;
-  deviceIdSnapshot?: string | null;
   operatorNameSnapshot?: string | null;
 }
 
 // Backward compatible Counter model
 export interface Counter {
   id: string;
-  deviceId: string;
   loginId: string;
   password?: string;
   operator: string;

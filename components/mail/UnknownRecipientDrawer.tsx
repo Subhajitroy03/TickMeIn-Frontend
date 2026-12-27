@@ -20,6 +20,7 @@ export default function UnknownRecipientDrawer({
   recipient,
   onClose,
   onResolved,
+  onRefreshProgress,
   toast,
 }: {
   eventId: string;
@@ -27,6 +28,7 @@ export default function UnknownRecipientDrawer({
   recipient: MailRecipientItem | null;
   onClose: () => void;
   onResolved: (res: ResolveUnknownRecipientResponse) => void;
+  onRefreshProgress?: () => void;
   toast: (msg: string, kind?: "success" | "error" | "info") => void;
 }) {
   const [loading, setLoading] = useState(false);
@@ -143,13 +145,36 @@ export default function UnknownRecipientDrawer({
         activeRecipient.id,
         payload
       );
-      toast(message || "Recipient resolved", "success");
+      const nextStatus = result.campaign?.status;
+      if (mode === "REQUEUE" && autoStart && nextStatus) {
+        const msg =
+          nextStatus === "SENDING"
+            ? `${message || "Recipient re-queued"} — campaign is sending in background.`
+            : `${message || "Recipient re-queued"} — campaign status is now ${nextStatus}.`;
+        toast(msg, nextStatus === "FAILED" ? "error" : "success");
+      } else if (nextStatus && nextStatus !== "SENDING" && (nextStatus === "COMPLETED" || nextStatus === "FAILED")) {
+        toast(
+          `${message || "Recipient resolved"} — campaign status is now ${nextStatus}.`,
+          nextStatus === "FAILED" ? "error" : "success"
+        );
+      } else {
+        toast(message || "Recipient resolved", "success");
+      }
       onResolved(result);
       onClose();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to resolve recipient";
+      const msg = api.formatMailActionError(err, "Failed to resolve recipient");
       setSubmitError(msg);
       toast(msg, "error");
+      if (
+        err instanceof api.ApiError &&
+        (err.code === "SMTP_NOT_CONFIGURED" ||
+          err.code === "DAILY_QUOTA_EXHAUSTED" ||
+          err.status === 503 ||
+          err.status === 409)
+      ) {
+        onRefreshProgress?.();
+      }
     } finally {
       setSubmitting(false);
     }

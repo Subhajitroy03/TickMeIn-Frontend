@@ -101,6 +101,8 @@ export default function MailCampaignsPanel({
 
   const recipientsSectionRef = useRef<HTMLDivElement>(null);
   const lastProgressFingerprintRef = useRef<string>("");
+  const activeEventIdRef = useRef<string>(eventId);
+  activeEventIdRef.current = eventId;
 
   const loadCampaigns = useCallback(
     async (targetPage = listPage) => {
@@ -186,6 +188,7 @@ export default function MailCampaignsPanel({
       }
       try {
         const prog = await api.getMailCampaignProgress(eventId, cid);
+        if (activeEventIdRef.current !== eventId) return null;
         setProgress(prog);
         applyProgressToCampaigns(cid, prog);
         if (prog.quota) onQuotaChanged(prog.quota);
@@ -259,6 +262,10 @@ export default function MailCampaignsPanel({
     setSelectedCampaign(null);
     setProgress(null);
     setInspectingRecipient(null);
+    setRetryModalCampaign(null);
+    setResumePrompt(null);
+    setCancelConfirm(null);
+    setTemplatePreviewCampaign(null);
     setListPage(1);
     setRecPage(1);
     setRecStatus("");
@@ -382,7 +389,8 @@ export default function MailCampaignsPanel({
         onQuotaChanged(updated.quota);
         await Promise.all([loadProgress(updated.id), loadCampaigns(listPage)]);
       } catch (err: unknown) {
-        toast(err instanceof Error ? err.message : "Failed to start campaign", "error");
+        toast(api.formatMailActionError(err, "Failed to start campaign"), "error");
+        await loadProgress(c.id);
       } finally {
         setActionBusy(false);
       }
@@ -457,17 +465,8 @@ export default function MailCampaignsPanel({
       onQuotaChanged(updated.quota);
       await Promise.all([loadProgress(updated.id), loadCampaigns(listPage)]);
     } catch (err: unknown) {
-      if (err instanceof api.ApiError && err.code === "DAILY_QUOTA_EXHAUSTED") {
-        const nextReset = (err.details as { nextResetAt?: string } | undefined)?.nextResetAt;
-        toast(
-          nextReset
-            ? `${err.message} Resets at ${fmtTimeIST(nextReset)}.`
-            : err.message,
-          "error"
-        );
-      } else {
-        toast(err instanceof Error ? err.message : "Failed to resume campaign", "error");
-      }
+      toast(api.formatMailActionError(err, "Failed to resume campaign"), "error");
+      await loadProgress(c.id);
     } finally {
       setActionBusy(false);
     }
@@ -480,22 +479,29 @@ export default function MailCampaignsPanel({
     setActionBusy(true);
     try {
       const { campaign: updated, message } = await api.retryMailCampaign(eventId, c.id, payload);
+      const targetId = updated?.id ?? c.id;
       setRetryModalCampaign(null);
-      setSelectedCampaign(updated);
+      if (updated) {
+        setSelectedCampaign(updated);
+      }
+      const nextStatus = updated?.status;
       toast(
-        updated.status === "SENDING"
+        nextStatus === "SENDING"
           ? `${message || "Retry started"} — sending in background, you can safely close this tab.`
+          : nextStatus
+          ? `${message || "Retry complete"} — campaign status is now ${nextStatus}.`
           : message || "Failed recipients queued for retry",
-        "success"
+        nextStatus === "FAILED" ? "error" : "success"
       );
       await Promise.all([
-        loadProgress(updated.id),
+        loadProgress(targetId),
         loadCampaigns(listPage),
-        loadRecipients(c.id, 1),
+        loadRecipients(targetId, 1),
       ]);
       setRecPage(1);
     } catch (err: unknown) {
-      toast(err instanceof Error ? err.message : "Failed to retry failed recipients", "error");
+      toast(api.formatMailActionError(err, "Failed to retry failed recipients"), "error");
+      await loadProgress(c.id);
     } finally {
       setActionBusy(false);
     }
@@ -540,7 +546,15 @@ export default function MailCampaignsPanel({
         loadRecipients(c.id, recPage),
       ]);
     } catch (err: unknown) {
-      toast(err instanceof Error ? err.message : "Failed to reconcile campaign", "error");
+      if (err instanceof api.ApiError && err.status === 404) {
+        toast("Campaign not found for the selected event. Refreshing campaigns list.", "error");
+        setSelectedCampaignId(null);
+        setSelectedCampaign(null);
+        setProgress(null);
+        await loadCampaigns(1);
+      } else {
+        toast(err instanceof Error ? err.message : "Failed to reconcile campaign", "error");
+      }
     } finally {
       setReconciling(false);
     }
@@ -1306,10 +1320,25 @@ export default function MailCampaignsPanel({
         onClose={() => setInspectingRecipient(null)}
         onResolved={(res) => {
           if (res.quota) onQuotaChanged(res.quota);
+          if (res.campaign) {
+            setSelectedCampaign((prev) =>
+              prev && prev.id === res.campaign!.id ? { ...prev, ...res.campaign } : prev
+            );
+            setCampaigns((prev) =>
+              prev.map((c) => (c.id === res.campaign!.id ? { ...c, ...res.campaign } : c))
+            );
+          }
+          const targetId = res.campaign?.id ?? selectedCampaignId;
+          if (targetId) {
+            void loadProgress(targetId);
+            void loadSelectedDetail(targetId);
+            void loadRecipients(targetId, recPage);
+            void loadCampaigns(listPage);
+          }
+        }}
+        onRefreshProgress={() => {
           if (selectedCampaignId) {
             void loadProgress(selectedCampaignId);
-            void loadSelectedDetail(selectedCampaignId);
-            void loadRecipients(selectedCampaignId, recPage);
             void loadCampaigns(listPage);
           }
         }}

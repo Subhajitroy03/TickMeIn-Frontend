@@ -504,10 +504,7 @@ export default function ReportsPage() {
                   {
                     header: "Counter ID",
                     cell: (r) => (
-                      <div>
-                        <span className="font-semibold text-zinc-100">{r.counterId}</span>
-                        <div className="text-xs font-mono text-zinc-400">{r.deviceId}</div>
-                      </div>
+                      <span className="font-semibold text-zinc-100">{r.counterId}</span>
                     ),
                   },
                   {
@@ -777,10 +774,7 @@ export default function ReportsPage() {
               {
                 header: "Counter",
                 cell: (r) => (
-                  <div>
-                    <div className="font-medium text-xs text-zinc-100">{r.counterId}</div>
-                    <div className="text-xs font-mono text-zinc-400">{r.deviceId}</div>
-                  </div>
+                  <div className="font-medium text-xs text-zinc-100">{r.counterId}</div>
                 ),
               },
               {
@@ -1124,10 +1118,7 @@ export default function ReportsPage() {
               {
                 header: "Counter ID",
                 cell: (r) => (
-                  <div>
-                    <span className="font-semibold text-zinc-100">{r.counterId}</span>
-                    <div className="text-xs font-mono text-zinc-400">{r.deviceId}</div>
-                  </div>
+                  <span className="font-semibold text-zinc-100">{r.counterId}</span>
                 ),
               },
               {
@@ -1542,10 +1533,7 @@ export default function ReportsPage() {
               {
                 header: "Counter",
                 cell: (r) => (
-                  <div>
-                    <span className="font-semibold text-xs text-zinc-100">{r.counterId}</span>
-                    <div className="text-xs font-mono text-zinc-400">{r.deviceId}</div>
-                  </div>
+                  <span className="font-semibold text-xs text-zinc-100">{r.counterId}</span>
                 ),
               },
               {

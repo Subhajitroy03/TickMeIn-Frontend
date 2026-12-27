@@ -56,7 +56,7 @@ export const counters: DemoCounter[] = Array.from({ length: 20 }, (_, i) => {
   const days: EventDay[] = i % 5 === 4 ? [1] : i % 5 === 3 ? [2] : [1, 2];
   const h = 9 + Math.floor(rc() * 9), m = Math.floor(rc() * 60);
   return {
-    id: `Counter ${n}`, deviceId: `Device ${n}`, loginId: `counter${n}`, password: `Kratu@${1000 + i + 1}`,
+    id: `Counter ${n}`, loginId: `counter${n}`, password: `Kratu@${1000 + i + 1}`,
     operator: operators[i % 8].name,
     status: inactive ? "Inactive" : "Active", days,
     lastActive: inactive ? `2026-11-20T17:${p(m)}:00+05:30` : `2026-11-21T${p(h)}:${p(m)}:00+05:30`,

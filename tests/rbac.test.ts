@@ -1926,7 +1926,6 @@ test.describe("Event-scoped attendee permissions and API endpoints", () => {
 
         const created = await createCounter({
           counterId: "COUNTER_01",
-          deviceId: "DEV_01",
           loginId: "ctr01",
           password: "StrongPassword123",
           assignedOperator: "Ananya",
@@ -1957,7 +1956,6 @@ test.describe("Event-scoped attendee permissions and API endpoints", () => {
             data: {
               id: "ctr-uuid",
               counterId: body.counterId,
-              deviceId: body.deviceId,
               loginId: body.loginId,
               assignedOperator: body.assignedOperator,
               eventId: body.eventId,

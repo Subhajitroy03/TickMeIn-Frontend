@@ -754,7 +754,6 @@ test.describe("/attendees configuration, dynamic fields, attendees CRUD, audit &
                   submittedOrderId: "EVT-000001",
                   submittedScanId: "WRONG99999",
                   counterId: "C1",
-                  deviceId: "DEV1",
                   operator: "Op",
                   status: "REJECTED_UNKNOWN_ID",
                   attemptedAt: "2026-12-12T01:10:00Z",

@@ -77,6 +77,7 @@ export default function ScanAttemptModal({
   if (!data) return null;
 
   const isAccepted = data.result === "ACCEPTED";
+  const canMarkNotPermitted = isAccepted && data.status === "ACCEPTED";
   const scanCode = data.submittedScanId || data.scanId;
   const formattedStatus =
     data.status === "NOT_PERMITTED" ? "NOT_PERMITTED (Not Permitted)" : data.status;
@@ -279,16 +280,23 @@ export default function ScanAttemptModal({
         {canUpdate && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-3.5">
             <p className="text-xs text-zinc-400">
-              {isAccepted
+              {canMarkNotPermitted
                 ? "Override this attempt if the scan should not have been permitted."
+                : isAccepted
+                ? `Cannot mark as Not Permitted while current status is ${data.status}.`
                 : "Restore this attempt if the scan should be marked as accepted."}
             </p>
 
             {isAccepted ? (
               <button
                 type="button"
-                className="btn text-xs border-rose-500/30 bg-rose-500/15 text-rose-200 hover:border-rose-400/50 hover:bg-rose-500/25 hover:text-white"
-                disabled={isUpdating}
+                className="btn text-xs border-rose-500/30 bg-rose-500/15 text-rose-200 hover:border-rose-400/50 hover:bg-rose-500/25 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={isUpdating || !canMarkNotPermitted}
+                title={
+                  canMarkNotPermitted
+                    ? "Mark this attempt as NOT_PERMITTED"
+                    : `Only attempts with status ACCEPTED can be marked NOT_PERMITTED (current: ${data.status})`
+                }
                 onClick={() => onStatusChange(data, "REJECTED")}
               >
                 {isUpdating ? (

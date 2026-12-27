@@ -231,10 +231,7 @@ export default function DashboardPage() {
             {
               header: "Counter ID",
               cell: (r) => (
-                <div>
-                  <div className="font-semibold text-zinc-100 text-sm">{r.counterId}</div>
-                  <div className="font-mono text-xs text-zinc-400">{r.deviceId}</div>
-                </div>
+                <div className="font-semibold text-zinc-100 text-sm">{r.counterId}</div>
               ),
             },
             {

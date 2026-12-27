@@ -1827,7 +1827,6 @@ export default function AttendeesListTab({
                         "—",
                     },
                     { header: "Counter", cell: (e) => e.counterId },
-                    { header: "Device", cell: (e) => e.deviceId },
                     { header: "Operator", cell: (e) => e.operator },
                   ]}
                 />
@@ -1857,7 +1856,6 @@ export default function AttendeesListTab({
                     { header: "Status", cell: (a) => <Badge value={a.status} /> },
                     { header: "Reason", cell: (a) => a.rejectionReason || "—" },
                     { header: "Counter", cell: (a) => a.counterId },
-                    { header: "Device", cell: (a) => a.deviceId },
                   ]}
                 />
               </div>

@@ -1,6 +1,6 @@
 import { getStoredToken, isTokenExpired, notifyUnauthorized } from "./auth";
 import { downloadCSV, downloadXLSX } from "./export";
-import { fmtTime } from "./format";
+import { fmtTime, fmtTimeIST } from "./format";
 import { normalizeAdminProfile } from "./permissions";
 import type {
   AdminUser,
@@ -116,25 +116,62 @@ export class ApiError extends Error {
 }
 
 export function formatApiErrorDetails(details: unknown): string[] {
-  if (!Array.isArray(details)) return [];
-  return details
-    .map((item) => {
-      if (typeof item === "string") return item;
-      if (item && typeof item === "object") {
-        const obj = item as { path?: unknown; field?: unknown; message?: unknown };
-        const path =
-          typeof obj.path === "string"
-            ? obj.path
-            : typeof obj.field === "string"
-            ? obj.field
-            : "";
-        const msg = typeof obj.message === "string" ? obj.message : "";
-        if (path && msg) return `${path}: ${msg}`;
-        if (msg) return msg;
+  if (typeof details === "string") {
+    return details.trim() ? [details.trim()] : [];
+  }
+  if (Array.isArray(details)) {
+    return details
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const obj = item as { path?: unknown; field?: unknown; message?: unknown };
+          const path =
+            typeof obj.path === "string"
+              ? obj.path
+              : typeof obj.field === "string"
+              ? obj.field
+              : "";
+          const msg = typeof obj.message === "string" ? obj.message : "";
+          if (path && msg) return `${path}: ${msg}`;
+          if (msg) return msg;
+        }
+        return JSON.stringify(item);
+      })
+      .filter(Boolean);
+  }
+  if (details && typeof details === "object") {
+    const entries: string[] = [];
+    for (const [key, value] of Object.entries(details as Record<string, unknown>)) {
+      if (value === undefined || value === null || value === "") continue;
+      if (Array.isArray(value)) {
+        const items = value
+          .map((item) => (typeof item === "string" ? item : JSON.stringify(item)))
+          .filter(Boolean);
+        if (items.length > 0) entries.push(`${key}: ${items.join(", ")}`);
+      } else if (typeof value === "object") {
+        entries.push(`${key}: ${JSON.stringify(value)}`);
+      } else {
+        entries.push(`${key}: ${String(value)}`);
       }
-      return JSON.stringify(item);
-    })
-    .filter(Boolean);
+    }
+    return entries;
+  }
+  return [];
+}
+
+export function formatMailActionError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    if (err.code === "DAILY_QUOTA_EXHAUSTED" || (err.status === 409 && err.code === "DAILY_QUOTA_EXHAUSTED")) {
+      const nextReset = (err.details as { nextResetAt?: string } | undefined)?.nextResetAt;
+      const base = err.message || "Daily email quota is exhausted.";
+      return nextReset ? `${base} Resets at ${fmtTimeIST(nextReset)}.` : base;
+    }
+    if (err.code === "SMTP_NOT_CONFIGURED" || (err.status === 503 && err.code === "SMTP_NOT_CONFIGURED")) {
+      return err.message || "SMTP is not configured on the server. Configure email credentials before starting or retrying.";
+    }
+    return err.message || fallback;
+  }
+  return err instanceof Error ? err.message : fallback;
 }
 
 export function getApiBaseUrl(): string {
@@ -544,7 +581,6 @@ export async function getCounter(id: string): Promise<ApiCounter> {
 export async function createCounter(payload: CreateCounterInput): Promise<{ counter: ApiCounter; message: string }> {
   const body: Record<string, unknown> = {
     counterId: payload.counterId.trim(),
-    deviceId: payload.deviceId.trim(),
     loginId: payload.loginId.trim(),
     password: payload.password,
     assignedOperator: payload.assignedOperator.trim(),
@@ -572,9 +608,6 @@ export async function updateCounter(
   const body: Record<string, unknown> = {};
   if (payload.counterId !== undefined && payload.counterId.trim()) {
     body.counterId = payload.counterId.trim();
-  }
-  if (payload.deviceId !== undefined && payload.deviceId.trim()) {
-    body.deviceId = payload.deviceId.trim();
   }
   if (payload.loginId !== undefined && payload.loginId.trim()) {
     body.loginId = payload.loginId.trim();
@@ -1395,7 +1428,6 @@ export async function downloadCheckInEntriesExport(
     "Status",
     "Event",
     "Counter ID",
-    "Device ID",
     "Operator",
     "Contact Number",
     "Email Address",
@@ -1412,7 +1444,6 @@ export async function downloadCheckInEntriesExport(
     "Status": item.result || item.status || "ACCEPTED",
     "Event": item.eventName || item.eventId || "—",
     "Counter ID": item.counterId || "—",
-    "Device ID": item.deviceId || "—",
     "Operator": item.operator || "—",
     "Contact Number": item.contactNo || "—",
     "Email Address": item.email || "—",

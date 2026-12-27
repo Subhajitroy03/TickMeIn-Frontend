@@ -67,6 +67,13 @@ export default function ScansPage() {
   // Handler to update scan attempt result / status
   const handleAttemptStatusChange = async (attempt: ScanAttemptItem, newResult: string) => {
     if (newResult === attempt.result) return;
+    if (newResult === "REJECTED" && attempt.status !== "ACCEPTED") {
+      toast(
+        `Cannot mark as Not Permitted unless the attempt's current status is ACCEPTED (current: ${attempt.status}).`,
+        "error"
+      );
+      return;
+    }
     const targetId = attempt.attemptId || (attempt as any).id;
     if (!targetId) {
       toast("Invalid scan attempt ID", "error");
@@ -163,8 +170,13 @@ export default function ScansPage() {
         toast("Scan result restored to ACCEPTED", "success");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to update scan status";
-      toast(msg, "error");
+      if (err instanceof api.ApiError && err.code === "INVALID_STATUS_TRANSITION") {
+        toast(err.message || "Invalid status transition for this scan attempt.", "error");
+        void loadRecords(page);
+      } else {
+        const msg = err instanceof Error ? err.message : "Failed to update scan status";
+        toast(msg, "error");
+      }
     } finally {
       setUpdatingAttemptId(null);
     }
@@ -525,25 +537,38 @@ export default function ScansPage() {
               cell: (a) => {
                 const targetId = a.attemptId || (a as any).id;
                 const isUpdating = updatingAttemptId === targetId;
+                const canMarkNotPermitted = a.status === "ACCEPTED";
+                const selectDisabled =
+                  isUpdating || (a.result === "ACCEPTED" && !canMarkNotPermitted);
                 if (!canUpdate) {
                   return <Badge value={a.result} />;
                 }
                 return (
                   <div className="flex items-center gap-1.5">
                     <select
-                      className={`cursor-pointer rounded-lg border px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-1 transition-colors ${a.result === "ACCEPTED"
+                      className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-1 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                        selectDisabled ? "cursor-not-allowed" : "cursor-pointer"
+                      } ${a.result === "ACCEPTED"
                           ? "border-emerald-400/30 bg-emerald-500/15 text-[#9ef587] focus:ring-emerald-400/50"
                           : "border-rose-400/30 bg-rose-500/15 text-rose-300 focus:ring-rose-400/50"
                         }`}
                       value={a.result}
-                      disabled={isUpdating}
+                      disabled={selectDisabled}
                       onChange={(e) => handleAttemptStatusChange(a, e.target.value)}
-                      title="Change scan result (ACCEPTED / REJECTED)"
+                      title={
+                        a.result === "ACCEPTED" && !canMarkNotPermitted
+                          ? `Cannot mark as Not Permitted while status is ${a.status}`
+                          : "Change scan result (ACCEPTED / REJECTED)"
+                      }
                     >
                       <option value="ACCEPTED" className="font-medium">
                         ACCEPTED
                       </option>
-                      <option value="REJECTED" className="font-medium">
+                      <option
+                        value="REJECTED"
+                        className="font-medium"
+                        disabled={a.result === "ACCEPTED" && !canMarkNotPermitted}
+                      >
                         REJECTED
                       </option>
                     </select>
@@ -586,12 +611,9 @@ export default function ScansPage() {
               },
             },
             {
-              header: "Counter & Device",
+              header: "Counter",
               cell: (a) => (
-                <div>
-                  <div className="font-medium text-zinc-100 text-xs">{a.counterId}</div>
-                  <div className="font-mono text-xs text-zinc-400">{a.deviceId}</div>
-                </div>
+                <div className="font-medium text-zinc-100 text-xs">{a.counterId}</div>
               ),
             },
             {

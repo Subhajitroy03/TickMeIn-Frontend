@@ -1140,7 +1140,7 @@ export default function MailComposerPanel({
           }}
         >
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 text-center">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 text-center">
               <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
                 <div className="text-[11px] text-zinc-400">Selected</div>
                 <div className="mt-1 text-lg font-bold text-white tabular-nums">
@@ -1156,14 +1156,19 @@ export default function MailComposerPanel({
               <div className="rounded-xl border border-amber-400/20 bg-amber-500/10 p-3">
                 <div className="text-[11px] text-amber-200">Missing Email</div>
                 <div className="mt-1 text-lg font-bold text-amber-300 tabular-nums">
-                  {confirmExclusion.summary.missingEmailCount}
+                  {confirmExclusion.summary.missingEmailCount ?? 0}
                 </div>
               </div>
               <div className="rounded-xl border border-rose-400/20 bg-rose-500/10 p-3">
-                <div className="text-[11px] text-rose-200">Invalid / Dup</div>
+                <div className="text-[11px] text-rose-200">Invalid Email</div>
                 <div className="mt-1 text-lg font-bold text-rose-300 tabular-nums">
-                  {(confirmExclusion.summary.invalidEmailCount || 0) +
-                    (confirmExclusion.summary.duplicateEmailCount || 0)}
+                  {confirmExclusion.summary.invalidEmailCount ?? 0}
+                </div>
+              </div>
+              <div className="rounded-xl border border-orange-400/20 bg-orange-500/10 p-3">
+                <div className="text-[11px] text-orange-200">Duplicate</div>
+                <div className="mt-1 text-lg font-bold text-orange-300 tabular-nums">
+                  {confirmExclusion.summary.duplicateEmailCount ?? 0}
                 </div>
               </div>
             </div>

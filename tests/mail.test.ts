@@ -14,6 +14,8 @@ import {
   cancelMailCampaign,
   createMailCampaign,
   dispatchMailOutbox,
+  formatApiErrorDetails,
+  formatMailActionError,
   getMailCampaign,
   getMailCampaignProgress,
   getMailCampaignRecipientDetail,
@@ -1148,5 +1150,33 @@ test.describe("WYSIWYG email template serialization, validation & preview", () =
     assert.ok(!preview.html.includes("{{code_image}}"));
     assert.ok(!preview.html.includes("{{user_name}}"));
     assert.ok(preview.text.includes("[Check-in Code attached: EVT-900-code.png]"));
+  });
+
+  test.it("formats mail action errors (503 SMTP_NOT_CONFIGURED, 409 DAILY_QUOTA_EXHAUSTED) and non-array error details", () => {
+    const smtpErr = new ApiError("SMTP is not configured", 503, "SMTP_NOT_CONFIGURED");
+    assert.equal(formatMailActionError(smtpErr, "Fallback"), "SMTP is not configured");
+
+    const smtpEmptyErr = new ApiError("", 503, "SMTP_NOT_CONFIGURED");
+    assert.match(formatMailActionError(smtpEmptyErr, "Fallback"), /SMTP is not configured/i);
+
+    const quotaErr = new ApiError(
+      "Daily quota exhausted.",
+      409,
+      "DAILY_QUOTA_EXHAUSTED",
+      { nextResetAt: "2026-12-28T00:00:00+05:30" }
+    );
+    const quotaMsg = formatMailActionError(quotaErr, "Fallback");
+    assert.ok(quotaMsg.includes("Daily quota exhausted."));
+    assert.ok(quotaMsg.includes("IST"));
+
+    assert.deepEqual(
+      formatApiErrorDetails(["a", { path: "customValues.diet", message: "Unknown key" }]),
+      ["a", "customValues.diet: Unknown key"]
+    );
+    assert.deepEqual(
+      formatApiErrorDetails({ unknownKeys: ["diet"], archivedKeys: ["vip_tier"] }),
+      ["unknownKeys: diet", "archivedKeys: vip_tier"]
+    );
+    assert.deepEqual(formatApiErrorDetails("Single error detail"), ["Single error detail"]);
   });
 });
