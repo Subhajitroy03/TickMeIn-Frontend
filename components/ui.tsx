@@ -951,6 +951,7 @@ export function Modal({
   title,
   onClose,
   children,
+  footer,
   wide,
   open,
   subtitle,
@@ -961,6 +962,7 @@ export function Modal({
   title: ReactNode;
   onClose: () => void;
   children: ReactNode;
+  footer?: ReactNode;
   wide?: boolean;
   open?: boolean;
   subtitle?: ReactNode;
@@ -1016,7 +1018,7 @@ export function Modal({
         aria-modal="true"
         aria-label={dialogLabel}
         onClick={(e) => e.stopPropagation()}
-        className={`relative max-h-[90vh] w-full overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.11] bg-gradient-to-br from-[#132018] via-[#0c1510] to-[#080d0a] shadow-[0_28px_72px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.09)] ${
+        className={`relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-white/[0.11] bg-gradient-to-br from-[#132018] via-[#0c1510] to-[#080d0a] shadow-[0_28px_72px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.09)] ${
           wide ? "max-w-2xl" : "max-w-lg"
         } ${
           isOpen
@@ -1024,7 +1026,7 @@ export function Modal({
             : "animate-tmi-modal-panel-out pointer-events-none"
         } ${className}`}
       >
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-white/[0.08] bg-[#0e1912]/90 px-6 py-4 backdrop-blur-md">
+        <div className="shrink-0 flex items-start justify-between gap-4 border-b border-white/[0.08] bg-[#0e1912] px-6 py-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-base font-semibold tracking-tight text-white">{title}</h2>
@@ -1041,7 +1043,12 @@ export function Modal({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">{children}</div>
+        {footer && (
+          <div className="shrink-0 border-t border-white/[0.08] bg-[#0b140f] px-6 py-4">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1691,6 +1691,33 @@ export default function AccountRolesPage() {
           wide
           title={`Role Details · ${inspectRole.name}`}
           onClose={() => setInspectRole(null)}
+          footer={
+            !inspectRoleLoading ? (
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setInspectRole(null)}
+                >
+                  Close
+                </button>
+                {canManageRoles && !isSystemRole(inspectRole) && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      const target = inspectRole;
+                      setInspectRole(null);
+                      openEditRole(target);
+                    }}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit Role
+                  </button>
+                )}
+              </div>
+            ) : undefined
+          }
         >
           {inspectRoleLoading ? (
             <div className="flex items-center justify-center py-8 text-sm text-zinc-400">
@@ -1785,7 +1812,7 @@ export default function AccountRolesPage() {
                       This role currently has no permissions assigned.
                     </div>
                   ) : (
-                    <div className="grid max-h-[46vh] gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
+                    <div className="grid gap-3 sm:grid-cols-2">
                       {sectionSummaries.map((sec) => {
                         const SectionIcon = getSectionIcon(sec.section);
                         const rawItems = (inspectRole.permissions || []).filter((p) => {
@@ -1887,31 +1914,6 @@ export default function AccountRolesPage() {
                     </div>
                   )}
                 </div>
-
-                {/* Modal Footer */}
-                <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] pt-4">
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setInspectRole(null)}
-                  >
-                    Close
-                  </button>
-                  {canManageRoles && !sys && (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => {
-                        const target = inspectRole;
-                        setInspectRole(null);
-                        openEditRole(target);
-                      }}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Edit Role
-                    </button>
-                  )}
-                </div>
               </div>
             );
           })()}
@@ -1928,8 +1930,40 @@ export default function AccountRolesPage() {
           onClose={() => {
             if (!roleSaving) setRoleFormOpen(false);
           }}
+          footer={
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setRoleFormOpen(false)}
+                disabled={roleSaving}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="role-editor-form"
+                className="btn btn-primary"
+                disabled={roleSaving}
+              >
+                {roleSaving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : editingRole ? (
+                  "Save Role"
+                ) : (
+                  <>
+                    <Plus className="h-4 w-4" />
+                    Create Role
+                  </>
+                )}
+              </button>
+            </div>
+          }
         >
-          <form onSubmit={handleSaveRole} className="space-y-5">
+          <form id="role-editor-form" onSubmit={handleSaveRole} className="space-y-5">
             {roleFormError && (
               <div
                 className="flex items-start gap-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-200"
@@ -2018,7 +2052,7 @@ export default function AccountRolesPage() {
                 </div>
               </div>
 
-              <div className="max-h-[48vh] space-y-3 overflow-y-auto pr-1">
+              <div className="space-y-3">
                 {groupedCatalog.map((group) => {
                   const SectionIcon = getSectionIcon(group.section);
                   const grantableInGroup = group.items.filter((p) =>
@@ -2139,36 +2173,6 @@ export default function AccountRolesPage() {
                     : "No permissions selected — role will be created with no grants."}
                 </p>
               )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] pt-4">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setRoleFormOpen(false)}
-                disabled={roleSaving}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={roleSaving}
-              >
-                {roleSaving ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Saving...
-                  </>
-                ) : editingRole ? (
-                  "Save Role"
-                ) : (
-                  <>
-                    <Plus className="h-4 w-4" />
-                    Create Role
-                  </>
-                )}
-              </button>
             </div>
           </form>
         </Modal>
