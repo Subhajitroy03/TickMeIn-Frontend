@@ -2122,7 +2122,7 @@ export default function AccountRolesPage() {
                             <label
                               key={perm.id}
                               title={perm.description || perm.label || perm.action}
-                              className={`group flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all duration-150 ${
+                              className={`group relative flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all duration-150 focus-within:ring-2 focus-within:ring-[#9ef587]/60 ${
                                 !grantable
                                   ? "cursor-not-allowed border-white/[0.05] bg-black/20 opacity-50"
                                   : checked
@@ -2132,7 +2132,7 @@ export default function AccountRolesPage() {
                             >
                               <input
                                 type="checkbox"
-                                className="sr-only"
+                                className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
                                 checked={checked}
                                 disabled={!grantable || roleSaving}
                                 onChange={() => togglePermissionId(perm)}

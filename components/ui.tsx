@@ -1027,7 +1027,7 @@ export function Modal({
         aria-modal="true"
         aria-label={dialogLabel}
         onClick={(e) => e.stopPropagation()}
-        className={`relative z-10 flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-white/[0.11] bg-[#0c1510] shadow-[0_28px_72px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.09)] ${
+        className={`relative z-10 flex max-h-[90vh] w-full flex-col overflow-clip rounded-2xl border border-white/[0.11] bg-[#0c1510] shadow-[0_28px_72px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.09)] ${
           wide ? "max-w-2xl" : "max-w-lg"
         } ${
           isOpen
