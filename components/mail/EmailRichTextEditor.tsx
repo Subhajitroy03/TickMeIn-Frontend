@@ -1,6 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
@@ -60,6 +70,116 @@ function buildPreviewFrameDoc(bodyHtml: string): string {
 </html>`;
 }
 
+type PopoverPosition = {
+  left: number;
+  width: number;
+  maxHeight: number;
+  top?: number;
+  bottom?: number;
+};
+
+function ToolbarPopover({
+  open,
+  anchorRef,
+  containerRef,
+  popoverRef,
+  width,
+  align = "left",
+  className = "",
+  children,
+}: {
+  open: boolean;
+  anchorRef: RefObject<HTMLButtonElement | null>;
+  containerRef: RefObject<HTMLDivElement | null>;
+  popoverRef: RefObject<HTMLDivElement | null>;
+  width: number;
+  align?: "left" | "right";
+  className?: string;
+  children: ReactNode;
+}) {
+  const [pos, setPos] = useState<PopoverPosition | null>(null);
+
+  const updatePos = useCallback(() => {
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 8;
+    const effectiveWidth = Math.min(width, Math.max(0, vw - margin * 2));
+
+    const bounds = containerRef.current?.getBoundingClientRect();
+    const minLeft = Math.max(margin, bounds ? bounds.left + margin : margin);
+    const maxRight = Math.min(vw - margin, bounds ? bounds.right - margin : vw - margin);
+
+    let left = align === "right" ? rect.right - effectiveWidth : rect.left;
+    if (left + effectiveWidth > maxRight) {
+      left = rect.right - effectiveWidth;
+    }
+    if (left + effectiveWidth > maxRight) {
+      left = maxRight - effectiveWidth;
+    }
+    if (left < minLeft) {
+      left = minLeft;
+    }
+    left = Math.max(margin, Math.min(left, vw - effectiveWidth - margin));
+
+    const spaceBelow = vh - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
+
+    if (openAbove) {
+      setPos({
+        left,
+        bottom: vh - rect.top + 6,
+        width: effectiveWidth,
+        maxHeight: Math.max(120, Math.min(340, spaceAbove)),
+      });
+    } else {
+      setPos({
+        left,
+        top: rect.bottom + 6,
+        width: effectiveWidth,
+        maxHeight: Math.max(120, Math.min(340, spaceBelow)),
+      });
+    }
+  }, [anchorRef, containerRef, width, align]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPos(null);
+      return;
+    }
+    updatePos();
+    window.addEventListener("resize", updatePos);
+    window.addEventListener("scroll", updatePos, true);
+    return () => {
+      window.removeEventListener("resize", updatePos);
+      window.removeEventListener("scroll", updatePos, true);
+    };
+  }, [open, updatePos]);
+
+  if (!open || !pos || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div
+      ref={popoverRef}
+      style={{
+        position: "fixed",
+        left: pos.left,
+        top: pos.top,
+        bottom: pos.bottom,
+        width: pos.width,
+        maxHeight: pos.maxHeight,
+      }}
+      className={`z-[70] overflow-y-auto rounded-xl border border-white/15 bg-[#0f1912] shadow-2xl ${className}`}
+    >
+      {children}
+    </div>,
+    document.body
+  );
+}
+
 function EditorToolbar({
   editor,
   variables,
@@ -75,6 +195,10 @@ function EditorToolbar({
   const [linkError, setLinkError] = useState<string | null>(null);
 
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const textColorBtnRef = useRef<HTMLButtonElement>(null);
+  const bgColorBtnRef = useRef<HTMLButtonElement>(null);
+  const varMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   const state = useEditorState({
     editor,
@@ -119,14 +243,30 @@ function EditorToolbar({
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
-      if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        toolbarRef.current?.contains(target) ||
+        popoverRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setTextColorOpen(false);
+      setBgColorOpen(false);
+      setVarMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
         setTextColorOpen(false);
         setBgColorOpen(false);
         setVarMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   const standardVars = useMemo(
@@ -334,8 +474,9 @@ function EditorToolbar({
         </div>
 
         {/* Text Color Picker */}
-        <div className="relative">
+        <div>
           <button
+            ref={textColorBtnRef}
             type="button"
             className={`${toolBtn(Boolean(state.color))} inline-flex items-center gap-1.5`}
             onMouseDown={(e) => e.preventDefault()}
@@ -345,6 +486,7 @@ function EditorToolbar({
               setVarMenuOpen(false);
             }}
             title="Text Color"
+            aria-expanded={textColorOpen}
           >
             <span>Color</span>
             <span
@@ -352,57 +494,63 @@ function EditorToolbar({
               style={{ backgroundColor: state.color || "#111827" }}
             />
           </button>
-          {textColorOpen && (
-            <div className="absolute left-0 z-30 mt-1.5 w-56 rounded-xl border border-white/15 bg-[#0f1912] p-3 shadow-2xl space-y-2.5">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                <span>Text Color</span>
+          <ToolbarPopover
+            open={textColorOpen}
+            anchorRef={textColorBtnRef}
+            containerRef={toolbarRef}
+            popoverRef={popoverRef}
+            width={224}
+            className="p-3 space-y-2.5"
+          >
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span>Text Color</span>
+              <button
+                type="button"
+                className="text-zinc-300 hover:text-white underline"
+                onClick={() => {
+                  editor.chain().focus().unsetColor().run();
+                  setTextColorOpen(false);
+                }}
+              >
+                Reset
+              </button>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {EMAIL_TEXT_COLORS.map((c) => (
                 <button
+                  key={c.value}
                   type="button"
-                  className="text-zinc-300 hover:text-white underline"
+                  title={c.label}
                   onClick={() => {
-                    editor.chain().focus().unsetColor().run();
+                    editor.chain().focus().setColor(c.value).run();
                     setTextColorOpen(false);
                   }}
-                >
-                  Reset
-                </button>
-              </div>
-              <div className="grid grid-cols-5 gap-1.5">
-                {EMAIL_TEXT_COLORS.map((c) => (
-                  <button
-                    key={c.value}
-                    type="button"
-                    title={c.label}
-                    onClick={() => {
-                      editor.chain().focus().setColor(c.value).run();
-                      setTextColorOpen(false);
-                    }}
-                    className={`h-6 w-full rounded border transition-transform hover:scale-105 ${
-                      state.color.toLowerCase() === c.value.toLowerCase()
-                        ? "border-[#9ef587] ring-1 ring-[#9ef587]"
-                        : "border-white/20"
-                    }`}
-                    style={{ backgroundColor: c.value }}
-                  />
-                ))}
-              </div>
-              <label className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[11px] text-zinc-300">
-                <span>Custom color</span>
-                <input
-                  type="color"
-                  aria-label="Custom text color"
-                  value={state.color || "#111827"}
-                  onChange={(e) => editor.chain().focus().setColor(e.target.value).run()}
-                  className="h-6 w-10 cursor-pointer rounded border border-white/15 bg-transparent p-0"
+                  className={`h-6 w-full rounded border transition-transform hover:scale-105 ${
+                    state.color.toLowerCase() === c.value.toLowerCase()
+                      ? "border-[#9ef587] ring-1 ring-[#9ef587]"
+                      : "border-white/20"
+                  }`}
+                  style={{ backgroundColor: c.value }}
                 />
-              </label>
+              ))}
             </div>
-          )}
+            <label className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[11px] text-zinc-300">
+              <span>Custom color</span>
+              <input
+                type="color"
+                aria-label="Custom text color"
+                value={state.color || "#111827"}
+                onChange={(e) => editor.chain().focus().setColor(e.target.value).run()}
+                className="h-6 w-10 cursor-pointer rounded border border-white/15 bg-transparent p-0"
+              />
+            </label>
+          </ToolbarPopover>
         </div>
 
         {/* Background / Highlight Color Picker */}
-        <div className="relative">
+        <div>
           <button
+            ref={bgColorBtnRef}
             type="button"
             className={`${toolBtn(Boolean(state.backgroundColor))} inline-flex items-center gap-1.5`}
             onMouseDown={(e) => e.preventDefault()}
@@ -412,6 +560,7 @@ function EditorToolbar({
               setVarMenuOpen(false);
             }}
             title="Highlight / Background Color"
+            aria-expanded={bgColorOpen}
           >
             <span>Highlight</span>
             <span
@@ -419,54 +568,59 @@ function EditorToolbar({
               style={{ backgroundColor: state.backgroundColor || "transparent" }}
             />
           </button>
-          {bgColorOpen && (
-            <div className="absolute left-0 z-30 mt-1.5 w-56 rounded-xl border border-white/15 bg-[#0f1912] p-3 shadow-2xl space-y-2.5">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                <span>Highlight Color</span>
+          <ToolbarPopover
+            open={bgColorOpen}
+            anchorRef={bgColorBtnRef}
+            containerRef={toolbarRef}
+            popoverRef={popoverRef}
+            width={224}
+            className="p-3 space-y-2.5"
+          >
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span>Highlight Color</span>
+              <button
+                type="button"
+                className="text-zinc-300 hover:text-white underline"
+                onClick={() => {
+                  editor.chain().focus().unsetBackgroundColor().run();
+                  setBgColorOpen(false);
+                }}
+              >
+                Clear
+              </button>
+            </div>
+            <div className="grid grid-cols-7 gap-1.5">
+              {EMAIL_HIGHLIGHT_COLORS.map((c) => (
                 <button
+                  key={c.value}
                   type="button"
-                  className="text-zinc-300 hover:text-white underline"
+                  title={c.label}
                   onClick={() => {
-                    editor.chain().focus().unsetBackgroundColor().run();
+                    editor.chain().focus().setBackgroundColor(c.value).run();
                     setBgColorOpen(false);
                   }}
-                >
-                  Clear
-                </button>
-              </div>
-              <div className="grid grid-cols-7 gap-1.5">
-                {EMAIL_HIGHLIGHT_COLORS.map((c) => (
-                  <button
-                    key={c.value}
-                    type="button"
-                    title={c.label}
-                    onClick={() => {
-                      editor.chain().focus().setBackgroundColor(c.value).run();
-                      setBgColorOpen(false);
-                    }}
-                    className={`h-6 w-full rounded border transition-transform hover:scale-105 ${
-                      state.backgroundColor.toLowerCase() === c.value.toLowerCase()
-                        ? "border-[#9ef587] ring-1 ring-[#9ef587]"
-                        : "border-white/20"
-                    }`}
-                    style={{ backgroundColor: c.value }}
-                  />
-                ))}
-              </div>
-              <label className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[11px] text-zinc-300">
-                <span>Custom fill</span>
-                <input
-                  type="color"
-                  aria-label="Custom highlight color"
-                  value={state.backgroundColor || "#fef08a"}
-                  onChange={(e) =>
-                    editor.chain().focus().setBackgroundColor(e.target.value).run()
-                  }
-                  className="h-6 w-10 cursor-pointer rounded border border-white/15 bg-transparent p-0"
+                  className={`h-6 w-full rounded border transition-transform hover:scale-105 ${
+                    state.backgroundColor.toLowerCase() === c.value.toLowerCase()
+                      ? "border-[#9ef587] ring-1 ring-[#9ef587]"
+                      : "border-white/20"
+                  }`}
+                  style={{ backgroundColor: c.value }}
                 />
-              </label>
+              ))}
             </div>
-          )}
+            <label className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[11px] text-zinc-300">
+              <span>Custom fill</span>
+              <input
+                type="color"
+                aria-label="Custom highlight color"
+                value={state.backgroundColor || "#fef08a"}
+                onChange={(e) =>
+                  editor.chain().focus().setBackgroundColor(e.target.value).run()
+                }
+                className="h-6 w-10 cursor-pointer rounded border border-white/15 bg-transparent p-0"
+              />
+            </label>
+          </ToolbarPopover>
         </div>
 
         <span className="h-4 w-px bg-white/10 mx-0.5 hidden sm:inline-block" />
@@ -533,8 +687,9 @@ function EditorToolbar({
         </button>
 
         {/* Dynamic Variable Insertion Menu */}
-        <div className="relative ml-auto">
+        <div className="ml-auto">
           <button
+            ref={varMenuBtnRef}
             type="button"
             className="rounded-lg border border-[#9ef587]/45 bg-[#9ef587]/12 px-2.5 py-1.5 text-xs font-semibold text-[#9ef587] hover:bg-[#9ef587]/20 transition-colors"
             onMouseDown={(e) => e.preventDefault()}
@@ -543,35 +698,67 @@ function EditorToolbar({
               setTextColorOpen(false);
               setBgColorOpen(false);
             }}
+            aria-expanded={varMenuOpen}
           >
             + Insert Variable
           </button>
 
-          {varMenuOpen && (
-            <div className="absolute right-0 z-30 mt-1.5 w-72 max-h-80 overflow-y-auto rounded-xl border border-white/15 bg-[#0f1912] p-2 shadow-2xl space-y-2">
-              {codeImageVar && (
-                <div>
-                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                    Pass Code Attachment
-                  </div>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => insertVariable(codeImageVar.key)}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#9ef587]/30 bg-[#9ef587]/10 px-2.5 py-1.5 text-left text-xs text-[#b5f9a3] hover:bg-[#9ef587]/20"
-                  >
-                    <span className="font-medium truncate">{codeImageVar.label}</span>
-                    <code className="shrink-0 font-mono text-[11px]">{codeImageVar.token}</code>
-                  </button>
-                </div>
-              )}
-
+          <ToolbarPopover
+            open={varMenuOpen}
+            anchorRef={varMenuBtnRef}
+            containerRef={toolbarRef}
+            popoverRef={popoverRef}
+            width={288}
+            align="right"
+            className="p-2 space-y-2"
+          >
+            {codeImageVar && (
               <div>
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                  Attendee &amp; Event Fields
+                  Pass Code Attachment
+                </div>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => insertVariable(codeImageVar.key)}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#9ef587]/30 bg-[#9ef587]/10 px-2.5 py-1.5 text-left text-xs text-[#b5f9a3] hover:bg-[#9ef587]/20"
+                >
+                  <span className="font-medium truncate">{codeImageVar.label}</span>
+                  <code className="shrink-0 font-mono text-[11px]">{codeImageVar.token}</code>
+                </button>
+              </div>
+            )}
+
+            <div>
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                Attendee &amp; Event Fields
+              </div>
+              <div className="space-y-0.5">
+                {standardVars.map((v) => (
+                  <button
+                    key={v.key}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => insertVariable(v.key)}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"
+                    title={`Sample: ${v.sampleValue}`}
+                  >
+                    <span className="truncate">{v.label}</span>
+                    <code className="shrink-0 font-mono text-[11px] text-[#9ef587]">
+                      {v.token}
+                    </code>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {customVars.length > 0 && (
+              <div className="border-t border-white/10 pt-1">
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Custom Event Fields
                 </div>
                 <div className="space-y-0.5">
-                  {standardVars.map((v) => (
+                  {customVars.map((v) => (
                     <button
                       key={v.key}
                       type="button"
@@ -588,33 +775,8 @@ function EditorToolbar({
                   ))}
                 </div>
               </div>
-
-              {customVars.length > 0 && (
-                <div className="border-t border-white/10 pt-1">
-                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                    Custom Event Fields
-                  </div>
-                  <div className="space-y-0.5">
-                    {customVars.map((v) => (
-                      <button
-                        key={v.key}
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => insertVariable(v.key)}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"
-                        title={`Sample: ${v.sampleValue}`}
-                      >
-                        <span className="truncate">{v.label}</span>
-                        <code className="shrink-0 font-mono text-[11px] text-[#9ef587]">
-                          {v.token}
-                        </code>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+            )}
+          </ToolbarPopover>
         </div>
       </div>
 
