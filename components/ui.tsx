@@ -972,6 +972,11 @@ export function Modal({
 }) {
   const isOpen = open ?? true;
   const [rendered, setRendered] = useState(isOpen);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -1000,25 +1005,29 @@ export function Modal({
     };
   }, [isOpen]);
 
-  if (!rendered) return null;
+  if (!rendered || !mounted || typeof document === "undefined") return null;
 
   const dialogLabel = ariaLabel ?? (typeof title === "string" ? title : "Dialog");
 
-  return (
+  return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md ${
-        isOpen
-          ? "animate-tmi-modal-backdrop-in"
-          : "animate-tmi-modal-backdrop-out pointer-events-none"
-      }`}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
       onClick={onClose}
     >
+      <div
+        aria-hidden="true"
+        className={`fixed inset-0 bg-black/75 backdrop-blur-sm ${
+          isOpen
+            ? "animate-tmi-modal-backdrop-in"
+            : "animate-tmi-modal-backdrop-out pointer-events-none"
+        }`}
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={dialogLabel}
         onClick={(e) => e.stopPropagation()}
-        className={`relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-white/[0.11] bg-gradient-to-br from-[#132018] via-[#0c1510] to-[#080d0a] shadow-[0_28px_72px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.09)] ${
+        className={`relative z-10 flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-white/[0.11] bg-[#0c1510] shadow-[0_28px_72px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.09)] ${
           wide ? "max-w-2xl" : "max-w-lg"
         } ${
           isOpen
@@ -1043,14 +1052,17 @@ export function Modal({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0c1510] p-6">
+          {children}
+        </div>
         {footer && (
           <div className="shrink-0 border-t border-white/[0.08] bg-[#0b140f] px-6 py-4">
             {footer}
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 export const Detail = ({ rows }: { rows: [string, ReactNode][] }) => (
